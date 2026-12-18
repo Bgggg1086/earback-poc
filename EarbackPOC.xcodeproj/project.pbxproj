@@ -51,7 +51,6 @@
 				A02000000000000000000005 /* SceneDelegate.swift */,
 				A02000000000000000000007 /* Assets.xcassets */,
 			);
-			path = EarbackPOC;
 			sourceTree = "<group>";
 		};
 		A04000000000000000000003 /* Products */ = {
