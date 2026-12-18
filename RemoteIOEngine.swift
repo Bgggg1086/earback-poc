@@ -135,7 +135,7 @@ final class RemoteIOEngine {
     // MARK: - 渲染回调
 
     private let renderCallback: AURenderCallback = { refCon, flags, ts, bus, frames, ioData in
-        guard let refCon = refCon, let ioData = ioData else { return noErr }
+        guard let ioData = ioData else { return noErr }
         let e: RemoteIOEngine = Unmanaged<RemoteIOEngine>.fromOpaque(refCon).takeUnretainedValue()
         guard let unit = e.ioUnit else { return noErr }
         let n = Int(frames)

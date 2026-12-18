@@ -45,7 +45,6 @@
 				A02000000000000000000002 /* ViewController.swift */,
 				A02000000000000000000003 /* RemoteIOEngine.swift */,
 			);
-			path = EarbackPOC;
 			sourceTree = "<group>";
 		};
 		A04000000000000000000003 /* Products */ = {
