@@ -10,6 +10,7 @@
 		A01000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000001 /* AppDelegate.swift */; };
 		A01000000000000000000002 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000002 /* ViewController.swift */; };
 		A01000000000000000000003 /* RemoteIOEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000003 /* RemoteIOEngine.swift */; };
+		A01000000000000000000004 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000005 /* SceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +18,7 @@
 		A02000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A02000000000000000000002 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		A02000000000000000000003 /* RemoteIOEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteIOEngine.swift; sourceTree = "<group>"; };
+		A02000000000000000000005 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,7 +46,9 @@
 				A02000000000000000000001 /* AppDelegate.swift */,
 				A02000000000000000000002 /* ViewController.swift */,
 				A02000000000000000000003 /* RemoteIOEngine.swift */,
+				A02000000000000000000005 /* SceneDelegate.swift */,
 			);
+			path = EarbackPOC;
 			sourceTree = "<group>";
 		};
 		A04000000000000000000003 /* Products */ = {
@@ -125,6 +129,7 @@
 				A01000000000000000000001 /* AppDelegate.swift in Sources */,
 				A01000000000000000000002 /* ViewController.swift in Sources */,
 				A01000000000000000000003 /* RemoteIOEngine.swift in Sources */,
+				A01000000000000000000004 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -244,7 +249,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于测量耳返延迟，麦克风音频仅在本机处理，不上传";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -272,7 +277,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于测量耳返延迟，麦克风音频仅在本机处理，不上传";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
