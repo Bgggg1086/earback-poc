@@ -138,7 +138,9 @@ final class RemoteIOEngine {
     // MARK: - 渲染回调
 
     private let renderCallback: AURenderCallback = { refCon, flags, ts, bus, frames, ioData in
-        guard let refCon = refCon, let ioData = ioData else { return noErr }
+        // Xcode 27 / iOS 27 SDK: refCon 是非 Optional 的 UnsafeMutableRawPointer，
+        // 不能再写 `guard let refCon = refCon`（会报 conditional binding 错误）。
+        // 直接解引用；ioData 交给 handle(...) 按 Optional 处理，兼容不同 SDK 的签名。
         let e: RemoteIOEngine = Unmanaged<RemoteIOEngine>.fromOpaque(refCon).takeUnretainedValue()
         guard let unit = e.ioUnit else { return noErr }
         let n = Int(frames)
@@ -157,7 +159,8 @@ final class RemoteIOEngine {
         return noErr
     }
 
-    private func handle(frames: Int, ioData: UnsafeMutablePointer<AudioBufferList>) {
+    private func handle(frames: Int, ioData: UnsafeMutablePointer<AudioBufferList>?) {
+        guard let ioData = ioData else { return }
         let outBufs = UnsafeMutableBufferPointer<AudioBuffer>(
             start: &ioData.pointee.mBuffers,
             count: Int(ioData.pointee.mNumberBuffers))
