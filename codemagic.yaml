@@ -1,0 +1,43 @@
+workflows:
+  earback-unsigned-ipa:
+    name: Earback POC - unsigned IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "EarbackPOC.xcodeproj"
+        XCODE_SCHEME: "EarbackPOC"
+        APP_NAME: "EarbackPOC"
+    scripts:
+      - name: Build unsigned .app for device (iphoneos, no code signing)
+        script: |
+          cd "$CM_BUILD_DIR"
+          xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Wrap .app into an unsigned .ipa
+        script: |
+          cd "$CM_BUILD_DIR"
+          APP="$(find build -type d -name "${APP_NAME}.app" | head -n 1)"
+          if [ -z "$APP" ]; then
+            echo "ERROR: .app not found. Build products:"
+            find build -type d -name '*.app'
+            exit 1
+          fi
+          echo "Found app: $APP"
+          rm -rf Payload out
+          mkdir -p Payload out
+          cp -R "$APP" Payload/
+          zip -qry "out/${APP_NAME}-unsigned.ipa" Payload
+          ls -lh out/*.ipa
+    artifacts:
+      - out/*.ipa
+      - /tmp/xcodebuild_logs/*.log
