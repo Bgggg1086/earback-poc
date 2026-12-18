@@ -1,0 +1,270 @@
+import UIKit
+
+/// 我的页：耳返默认值、最近开唱、服务器配置、关于
+final class ProfileViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+
+    private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let earbackSwitch = UISwitch()
+    private let volumeCell = EarbackVolumeCell()
+
+    private var lastSong: Song?
+
+    private enum Section: Int, CaseIterable { case earback, recent, server, about }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "我的"
+        view.backgroundColor = .systemGroupedBackground
+
+        earbackSwitch.onTintColor = Theme.accent
+        earbackSwitch.addTarget(self, action: #selector(earbackSwitchChanged), for: .valueChanged)
+
+        table.dataSource = self
+        table.delegate = self
+        table.backgroundColor = .systemGroupedBackground
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        table.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(table)
+        NSLayoutConstraint.activate([
+            table.topAnchor.constraint(equalTo: view.topAnchor),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        lastSong = RecentStore.last
+        volumeCell.refresh()
+        table.reloadData()
+    }
+
+    // MARK: - 偏好
+
+    @objc private func earbackSwitchChanged() {
+        EarbackPrefs.enabled = earbackSwitch.isOn
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    // MARK: - 表格
+
+    func numberOfSections(in tableView: UITableView) -> Int {
+        Section.allCases.count
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch Section(rawValue: section) ?? .about {
+        case .earback: return 2
+        case .recent: return 1
+        case .server: return 1
+        case .about: return 2
+        }
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        switch Section(rawValue: section) ?? .about {
+        case .earback: return "耳返"
+        case .recent: return "最近开唱"
+        case .server: return "音乐服务"
+        case .about: return "关于"
+        }
+    }
+
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        switch Section(rawValue: section) ?? .about {
+        case .earback:
+            return "演唱时也能随时调整耳返开关和音量，改动会自动记住，下次开唱沿用。"
+        case .server:
+            return "歌曲搜索、伴奏、播放地址与歌词都来自自建音乐服务；地址或口令变了再改这里。"
+        default:
+            return nil
+        }
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let sec = Section(rawValue: indexPath.section) ?? .about
+
+        if sec == .earback && indexPath.row == 1 {
+            volumeCell.onChange = { v in EarbackPrefs.volume = v }
+            return volumeCell
+        }
+
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        cell.accessoryView = nil
+        cell.accessoryType = .none
+        cell.selectionStyle = .none
+
+        var content = UIListContentConfiguration.valueCell()
+        content.textProperties.color = .label
+        content.secondaryTextProperties.color = .secondaryLabel
+
+        switch sec {
+        case .earback:
+            content.text = "默认开启耳返"
+            content.secondaryText = nil
+            earbackSwitch.isOn = EarbackPrefs.enabled
+            earbackSwitch.accessibilityLabel = "默认开启耳返"
+            cell.accessoryView = earbackSwitch
+
+        case .recent:
+            if let s = lastSong {
+                content.image = UIImage(systemName: "clock.arrow.circlepath")
+                content.imageProperties.tintColor = Theme.accent
+                content.text = s.title
+                content.secondaryText = s.artist.isEmpty ? "点击继续开唱" : s.artist
+                cell.accessoryType = .disclosureIndicator
+                cell.selectionStyle = .default
+            } else {
+                content.text = "还没有开唱记录"
+                content.secondaryText = "唱过一次后，这里会出现最近那首歌"
+            }
+
+        case .server:
+            content.image = UIImage(systemName: "server.rack")
+            content.imageProperties.tintColor = Theme.accent
+            content.text = "服务器配置"
+            content.secondaryText = hostOnly(ServerConfig.base)
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+
+        case .about:
+            if indexPath.row == 0 {
+                content.text = "版本"
+                content.secondaryText = appVersion()
+            } else {
+                content.text = "耳返引擎"
+                content.secondaryText = "RemoteIO · 48 kHz · 单声道"
+            }
+        }
+
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let sec = Section(rawValue: indexPath.section) ?? .about
+        switch sec {
+        case .recent:
+            if let s = lastSong {
+                navigationController?.pushViewController(PlayerViewController(song: s), animated: true)
+            }
+        case .server:
+            showSettings()
+        default:
+            break
+        }
+    }
+
+    // MARK: - 服务器配置
+
+    @objc private func showSettings() {
+        let alert = UIAlertController(title: "服务器配置",
+                                      message: "一般不用改。公网地址、分享码或口令变了再改这里。",
+                                      preferredStyle: .alert)
+        alert.addTextField { tf in
+            tf.text = ServerConfig.base
+            tf.placeholder = "服务器地址"
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+            tf.keyboardType = .URL
+        }
+        alert.addTextField { tf in
+            tf.text = ServerConfig.shareCode
+            tf.placeholder = "分享码 sharecode"
+            tf.autocapitalizationType = .allCharacters
+            tf.autocorrectionType = .no
+        }
+        alert.addTextField { tf in
+            tf.text = ServerConfig.key
+            tf.placeholder = "口令 k"
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak alert] _ in
+            let b = alert?.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let s = alert?.textFields?[1].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let k = alert?.textFields?[2].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !b.isEmpty { ServerConfig.base = b }
+            if !s.isEmpty { ServerConfig.shareCode = s }
+            if !k.isEmpty { ServerConfig.key = k }
+            // 重新读一遍刷新显示
+            self.table.reloadData()
+        })
+        present(alert, animated: true)
+    }
+
+    private func hostOnly(_ base: String) -> String {
+        if let h = URL(string: base)?.host, !h.isEmpty { return h }
+        return base
+    }
+
+    private func appVersion() -> String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+    }
+}
+
+// MARK: - 耳返音量滑杆行
+
+private final class EarbackVolumeCell: UITableViewCell {
+
+    var onChange: ((Float) -> Void)?
+
+    private let titleLabel = UILabel()
+    private let slider = UISlider()
+    private let valueLabel = UILabel()
+
+    init() {
+        super.init(style: .default, reuseIdentifier: nil)
+        selectionStyle = .none
+
+        titleLabel.text = "默认耳返音量"
+        titleLabel.font = .preferredFont(forTextStyle: .body)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .label
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        slider.minimumValue = 0
+        slider.maximumValue = 2
+        slider.value = EarbackPrefs.volume
+        slider.minimumTrackTintColor = Theme.accent
+        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        valueLabel.textColor = .secondaryLabel
+        valueLabel.textAlignment = .right
+        valueLabel.text = String(format: "%.1f", EarbackPrefs.volume)
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, slider, valueLabel])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 7),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -7),
+            valueLabel.widthAnchor.constraint(equalToConstant: 34)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func refresh() {
+        slider.value = EarbackPrefs.volume
+        valueLabel.text = String(format: "%.1f", slider.value)
+    }
+
+    @objc private func sliderChanged() {
+        valueLabel.text = String(format: "%.1f", slider.value)
+        onChange?(slider.value)
+    }
+}
