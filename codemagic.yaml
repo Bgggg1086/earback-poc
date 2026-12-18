@@ -22,7 +22,12 @@ workflows:
             -derivedDataPath "$CM_BUILD_DIR/build" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            VALIDATE_PRODUCT=NO \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            SKIP_INSTALL=NO \
+            SWIFT_VERSION=5.0
       - name: Wrap .app into an unsigned .ipa
         script: |
           cd "$CM_BUILD_DIR"
