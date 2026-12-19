@@ -1,22 +1,27 @@
 import UIKit
 import AVFoundation
 
-/// 演唱页：歌词逐行高亮 + 行内渐进填色 + 点歌词跳转 + 耳返开关/音量（记忆）
+/// 演唱页：伴奏/原唱切换 + 歌词逐行高亮 + 录音（倒计时/红点/电平）+ 句末评分 + 耳返开关/音量
 final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private let song: Song
     private let api = MusicAPI()
     private let engine = RemoteIOEngine()
+    private let recorder = VocalRecorder()
+    private let scorer = ScoreEngine()
 
     // 顶部信息
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
+    private let sourceBadge = UILabel()     // 伴奏/原唱 标识
+    private let scoreLabel = UILabel()      // 累计分
 
     // 歌词
     private let lyricScroll = UIScrollView()
     private let stackView = UIStackView()
     private var lines: [LyricLine] = []
     private var labels: [UILabel] = []
+    private var bubbleLabels: [UILabel] = []   // 每句右侧分数气泡
     private var activeIndex = -1
     private var lastFilled = -1
 
@@ -25,6 +30,12 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private let timeLabel = UILabel()
     private let progressSlider = UISlider()
     private let playButton = UIButton(type: .system)
+    private let sourceSwitch = UISegmentedControl(items: ["伴奏", "原唱"])
+    private let singButton = UIButton(type: .system)
+    private let recStatusLabel = UILabel()
+    private let levelView = UIView()
+    private let levelFill = UIView()
+    private var levelWidth: NSLayoutConstraint?
     private let earbackLabel = UILabel()
     private let earbackSwitch = UISwitch()
     private let earbackVolumeLabel = UILabel()
@@ -35,8 +46,22 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private var timer: Timer?
     private var didFinish = false
 
-    init(song: Song) {
+    // 录音状态
+    private enum RecState { case idle, countdown, recording }
+    private var recState: RecState = .idle
+    private var currentTakeId: String?
+    private var countdownTimer: Timer?
+    private var countdownLeft = 3
+    private let countdownOverlay = UILabel()
+
+    // 播放源
+    private var preferAccompaniment = true
+    private var forceOriginal: Bool
+    private var currentInfo: PlayResult?
+
+    init(song: Song, forceOriginal: Bool = false) {
         self.song = song
+        self.forceOriginal = forceOriginal
         super.init(nibName: nil, bundle: nil)
         hidesBottomBarWhenPushed = true
     }
@@ -47,9 +72,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     deinit {
         timer?.invalidate()
-        timer = nil
+        countdownTimer?.invalidate()
+        if recState == .recording { recorder.stop() }
         player?.stop()
-        player = nil
+        engine.recorder = nil
         engine.stop()
     }
 
@@ -59,7 +85,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = .systemBackground
         buildUI()
-        loadSong()
+        loadSong(preferAccompaniment: !forceOriginal)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -70,16 +96,29 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     // MARK: - UI
 
     private func buildUI() {
-        titleLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 2
         titleLabel.text = song.title
 
-        artistLabel.font = .systemFont(ofSize: 14)
+        artistLabel.font = .systemFont(ofSize: 13)
         artistLabel.textColor = .secondaryLabel
         artistLabel.textAlignment = .center
         artistLabel.numberOfLines = 1
         artistLabel.text = song.artist
+
+        sourceBadge.font = .systemFont(ofSize: 11, weight: .semibold)
+        sourceBadge.textColor = .white
+        sourceBadge.backgroundColor = Theme.accent
+        sourceBadge.layer.cornerRadius = 8
+        sourceBadge.textAlignment = .center
+        sourceBadge.text = " 伴奏 "
+        sourceBadge.isHidden = true
+
+        scoreLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        scoreLabel.textColor = Theme.accent
+        scoreLabel.textAlignment = .center
+        scoreLabel.text = "累计得分 0 分 · 已评 0 句"
 
         lyricScroll.showsVerticalScrollIndicator = false
         lyricScroll.alwaysBounceVertical = true
@@ -88,10 +127,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         stackView.alignment = .fill
         stackView.spacing = 16
         stackView.isLayoutMarginsRelativeArrangement = true
-        stackView.layoutMargins = UIEdgeInsets(top: 150, left: 0, bottom: 150, right: 0)
+        stackView.layoutMargins = UIEdgeInsets(top: 130, left: 0, bottom: 130, right: 0)
 
         card.backgroundColor = .secondarySystemBackground
-        card.layer.cornerRadius = 26
+        card.layer.cornerRadius = 24
         card.layer.cornerCurve = .continuous
 
         timeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -108,22 +147,51 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         playButton.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
         setPlayIcon("pause.fill")
 
+        sourceSwitch.selectedSegmentIndex = 0
+        sourceSwitch.addTarget(self, action: #selector(sourceChanged), for: .valueChanged)
+
+        var singCfg = UIButton.Configuration.filled()
+        singCfg.title = "开始唱"
+        singCfg.image = UIImage(systemName: "mic.circle.fill",
+                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        singCfg.imagePadding = 6
+        singCfg.cornerStyle = .capsule
+        singCfg.baseBackgroundColor = .systemRed
+        singCfg.baseForegroundColor = .white
+        singCfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 18)
+        singButton.configuration = singCfg
+        singButton.addTarget(self, action: #selector(singTapped), for: .touchUpInside)
+
+        recStatusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        recStatusLabel.textColor = .systemRed
+        recStatusLabel.textAlignment = .center
+
+        levelView.backgroundColor = UIColor.tertiarySystemFill
+        levelView.layer.cornerRadius = 3
+        levelFill.backgroundColor = .systemGreen
+        levelFill.layer.cornerRadius = 3
+
+        countdownOverlay.font = .systemFont(ofSize: 80, weight: .bold)
+        countdownOverlay.textColor = .white
+        countdownOverlay.textAlignment = .center
+        countdownOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        countdownOverlay.layer.cornerRadius = 20
+        countdownOverlay.isHidden = true
+
         earbackLabel.text = "耳返"
         earbackLabel.font = .systemFont(ofSize: 15, weight: .medium)
         earbackSwitch.onTintColor = Theme.accent
         earbackSwitch.isOn = EarbackPrefs.enabled
-        earbackSwitch.accessibilityLabel = "耳返开关"
         earbackSwitch.addTarget(self, action: #selector(earbackToggled), for: .valueChanged)
 
-        earbackVolumeLabel.text = "耳返音量"
+        earbackVolumeLabel.text = "耳返音量 ×"
         earbackVolumeLabel.font = .systemFont(ofSize: 13)
         earbackVolumeLabel.textColor = .secondaryLabel
 
         earbackVolumeSlider.minimumValue = 0
-        earbackVolumeSlider.maximumValue = 2
+        earbackVolumeSlider.maximumValue = EarbackPrefs.maxVolume
         earbackVolumeSlider.value = EarbackPrefs.volume
         earbackVolumeSlider.minimumTrackTintColor = Theme.accent
-        earbackVolumeSlider.accessibilityLabel = "耳返音量"
         earbackVolumeSlider.addTarget(self, action: #selector(volumeChanged), for: .valueChanged)
 
         earbackVolumeValue.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -133,31 +201,44 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
         view.addSubview(titleLabel)
         view.addSubview(artistLabel)
+        view.addSubview(sourceBadge)
+        view.addSubview(scoreLabel)
         view.addSubview(lyricScroll)
         lyricScroll.addSubview(stackView)
         view.addSubview(card)
+        view.addSubview(countdownOverlay)
 
         let cardViews: [UIView] = [
-            timeLabel, progressSlider, playButton,
+            timeLabel, progressSlider, playButton, sourceSwitch, singButton,
+            recStatusLabel, levelView,
             earbackLabel, earbackSwitch,
             earbackVolumeLabel, earbackVolumeSlider, earbackVolumeValue
         ]
         for v in cardViews { card.addSubview(v) }
+        levelView.addSubview(levelFill)
 
-        let allViews: [UIView] = [titleLabel, artistLabel, lyricScroll, stackView, card] + cardViews
+        let allViews: [UIView] = [titleLabel, artistLabel, sourceBadge, scoreLabel,
+                                  lyricScroll, stackView, card, countdownOverlay] + cardViews + [levelFill]
         for v in allViews { v.translatesAutoresizingMaskIntoConstraints = false }
 
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 6),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 56),
+            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -56),
 
-            artistLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            artistLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
             artistLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             artistLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
 
-            lyricScroll.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 4),
+            sourceBadge.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 3),
+            sourceBadge.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+
+            scoreLabel.topAnchor.constraint(equalTo: sourceBadge.bottomAnchor, constant: 3),
+            scoreLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            scoreLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+
+            lyricScroll.topAnchor.constraint(equalTo: scoreLabel.bottomAnchor, constant: 2),
             lyricScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             lyricScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             lyricScroll.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -6),
@@ -172,41 +253,62 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             card.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
 
-            timeLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
+            timeLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
             timeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
             timeLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
 
-            progressSlider.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 4),
+            progressSlider.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 2),
             progressSlider.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
             progressSlider.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
 
-            playButton.topAnchor.constraint(equalTo: progressSlider.bottomAnchor, constant: 8),
+            playButton.topAnchor.constraint(equalTo: progressSlider.bottomAnchor, constant: 4),
             playButton.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-            playButton.widthAnchor.constraint(equalToConstant: 56),
-            playButton.heightAnchor.constraint(equalToConstant: 56),
+            playButton.widthAnchor.constraint(equalToConstant: 44),
+            playButton.heightAnchor.constraint(equalToConstant: 44),
 
-            earbackLabel.topAnchor.constraint(equalTo: playButton.bottomAnchor, constant: 12),
+            sourceSwitch.topAnchor.constraint(equalTo: playButton.bottomAnchor, constant: 6),
+            sourceSwitch.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+            sourceSwitch.widthAnchor.constraint(equalToConstant: 180),
+
+            singButton.topAnchor.constraint(equalTo: sourceSwitch.bottomAnchor, constant: 8),
+            singButton.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+
+            recStatusLabel.topAnchor.constraint(equalTo: singButton.bottomAnchor, constant: 6),
+            recStatusLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            recStatusLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+
+            levelView.topAnchor.constraint(equalTo: recStatusLabel.bottomAnchor, constant: 4),
+            levelView.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            levelView.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+            levelView.heightAnchor.constraint(equalToConstant: 6),
+
+            earbackLabel.topAnchor.constraint(equalTo: levelView.bottomAnchor, constant: 10),
             earbackLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
             earbackSwitch.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
             earbackSwitch.centerYAnchor.constraint(equalTo: earbackLabel.centerYAnchor),
 
-            earbackVolumeLabel.topAnchor.constraint(equalTo: earbackLabel.bottomAnchor, constant: 14),
+            earbackVolumeLabel.topAnchor.constraint(equalTo: earbackLabel.bottomAnchor, constant: 10),
             earbackVolumeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
             earbackVolumeLabel.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
 
-            earbackVolumeSlider.leadingAnchor.constraint(equalTo: earbackVolumeLabel.trailingAnchor, constant: 10),
+            earbackVolumeSlider.leadingAnchor.constraint(equalTo: earbackVolumeLabel.trailingAnchor, constant: 8),
             earbackVolumeSlider.trailingAnchor.constraint(equalTo: earbackVolumeValue.leadingAnchor, constant: -8),
             earbackVolumeSlider.centerYAnchor.constraint(equalTo: earbackVolumeLabel.centerYAnchor),
 
             earbackVolumeValue.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
             earbackVolumeValue.centerYAnchor.constraint(equalTo: earbackVolumeLabel.centerYAnchor),
-            earbackVolumeValue.widthAnchor.constraint(equalToConstant: 34)
-        ])
+            earbackVolumeValue.widthAnchor.constraint(equalToConstant: 30),
 
-        // 首次进入若上次已关闭耳返，开关同步为关；引擎不启动
-        if !EarbackPrefs.enabled {
-            earbackSwitch.isOn = false
-        }
+            countdownOverlay.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            countdownOverlay.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            countdownOverlay.widthAnchor.constraint(equalToConstant: 140),
+            countdownOverlay.heightAnchor.constraint(equalToConstant: 140)
+        ])
+        levelWidth = levelFill.widthAnchor.constraint(equalTo: levelView.widthAnchor, multiplier: 0)
+        levelWidth?.isActive = true
+
+        if !EarbackPrefs.enabled { earbackSwitch.isOn = false }
+        engine.recorder = recorder
     }
 
     private func setPlayIcon(_ name: String) {
@@ -215,20 +317,16 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         cfg.baseBackgroundColor = Theme.accent
         cfg.baseForegroundColor = .white
         cfg.image = UIImage(systemName: name,
-                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .bold))
+                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .bold))
         playButton.configuration = cfg
-        switch name {
-        case "pause.fill": playButton.accessibilityLabel = "暂停"
-        case "play.fill": playButton.accessibilityLabel = "播放"
-        default: playButton.accessibilityLabel = "重唱"
-        }
     }
 
     // MARK: - 加载歌曲
 
-    private func loadSong() {
+    private func loadSong(preferAccompaniment prefer: Bool) {
+        preferAccompaniment = prefer
         setPlaceholder("正在获取歌曲…")
-        api.play(song: song) { [weak self] result in
+        api.play(song: song, preferAccompaniment: prefer) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 switch result {
@@ -242,9 +340,19 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     }
 
     private func handle(_ info: PlayResult) {
+        currentInfo = info
         if !info.title.isEmpty { titleLabel.text = info.title }
-        let baseArtist = info.artist.isEmpty ? song.artist : info.artist
-        artistLabel.text = info.src.isEmpty ? baseArtist : baseArtist + " · " + info.src
+        // #11 副标题修正：只显示歌手，不再把音源名（咪咕等）当副标题
+        artistLabel.text = info.artist.isEmpty ? song.artist : info.artist
+
+        sourceBadge.isHidden = false
+        if info.isAccompaniment {
+            sourceBadge.text = " 伴奏·伴唱版 "
+            sourceSwitch.selectedSegmentIndex = 0
+        } else {
+            sourceBadge.text = " 原唱 "
+            sourceSwitch.selectedSegmentIndex = 1
+        }
 
         let parsed = LRC.parse(info.lyric)
         if parsed.isEmpty {
@@ -291,6 +399,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             v.removeFromSuperview()
         }
         labels.removeAll()
+        bubbleLabels.removeAll()
         activeIndex = -1
         lastFilled = -1
     }
@@ -311,6 +420,11 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         lines = newLines
         clearStack()
         for (i, line) in newLines.enumerated() {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.alignment = .center
+            row.spacing = 8
+
             let l = UILabel()
             l.text = line.text
             l.numberOfLines = 0
@@ -320,8 +434,178 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             l.isUserInteractionEnabled = true
             l.tag = i
             l.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(lyricTapped(_:))))
-            stackView.addArrangedSubview(l)
+
+            let bubble = UILabel()
+            bubble.font = .systemFont(ofSize: 11, weight: .bold)
+            bubble.textColor = .white
+            bubble.backgroundColor = Theme.accent
+            bubble.layer.cornerRadius = 7
+            bubble.textAlignment = .center
+            bubble.isHidden = true
+            bubble.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+            row.addArrangedSubview(l)
+            row.addArrangedSubview(bubble)
+            stackView.addArrangedSubview(row)
             labels.append(l)
+            bubbleLabels.append(bubble)
+        }
+    }
+
+    // MARK: - 伴奏/原唱切换
+
+    @objc private func sourceChanged() {
+        let wantAcc = sourceSwitch.selectedSegmentIndex == 0
+        guard wantAcc != preferAccompaniment else { return }
+        if recState == .recording { finishRecording(save: true) }
+        stopAll()
+        loadSong(preferAccompaniment: wantAcc)
+    }
+
+    // MARK: - 录音状态机
+
+    @objc private func singTapped() {
+        switch recState {
+        case .idle: startCountdown()
+        case .countdown: break
+        case .recording: finishRecording(save: true)
+        }
+    }
+
+    private func checkMicPermissionThen(_ action: @escaping () -> Void) {
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
+        case .granted:
+            action()
+        case .undetermined:
+            session.requestRecordPermission { granted in
+                DispatchQueue.main.async { if granted { action() } }
+            }
+        case .denied:
+            showMicDenied()
+        @unknown default:
+            break
+        }
+    }
+
+    private func showMicDenied() {
+        let alert = UIAlertController(
+            title: "麦克风未授权",
+            message: "请到 系统设置 > Singing 打开麦克风权限后再开始唱。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
+    }
+
+    private func startCountdown() {
+        checkMicPermissionThen { [weak self] in
+            guard let self = self else { return }
+            self.recState = .countdown
+            self.countdownLeft = 3
+            self.countdownOverlay.isHidden = false
+            self.countdownOverlay.text = "3"
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            self.countdownTimer?.invalidate()
+            self.countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                self?.countdownTick()
+            }
+        }
+    }
+
+    @objc private func countdownTick() {
+        countdownLeft -= 1
+        if countdownLeft > 0 {
+            countdownOverlay.text = "\(countdownLeft)"
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        } else {
+            countdownTimer?.invalidate()
+            countdownTimer = nil
+            countdownOverlay.text = "开唱!"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.countdownOverlay.isHidden = true
+                self?.beginRecording()
+            }
+        }
+    }
+
+    private func beginRecording() {
+        guard let p = player else { return }
+        p.currentTime = 0
+        didFinish = false
+        if !p.isPlaying { p.play(); setPlayIcon("pause.fill") }
+        startTimer()
+
+        currentTakeId = "\(Int(Date().timeIntervalSince1970))"
+        if let tid = currentTakeId { try? recorder.start(takeId: tid) }
+        scorer.reset()
+        updateLyrics(at: 0, force: true)
+        scorer.beginLine()
+
+        recState = .recording
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = "停止并保存"
+        cfg.image = UIImage(systemName: "stop.circle.fill",
+                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        cfg.imagePadding = 6
+        cfg.cornerStyle = .capsule
+        cfg.baseBackgroundColor = .systemGray
+        cfg.baseForegroundColor = .white
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 18)
+        singButton.configuration = cfg
+    }
+
+    private func finishRecording(save: Bool) {
+        guard recState == .recording else { return }
+        let valid = recorder.stop()
+        recState = .idle
+        recStatusLabel.text = ""
+        levelWidth?.constant = 0
+
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = "再唱一遍"
+        cfg.image = UIImage(systemName: "mic.circle.fill",
+                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        cfg.imagePadding = 6
+        cfg.cornerStyle = .capsule
+        cfg.baseBackgroundColor = .systemRed
+        cfg.baseForegroundColor = .white
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 18)
+        singButton.configuration = cfg
+
+        if save && valid, let tid = currentTakeId {
+            let meta = TakeMeta(
+                takeId: tid,
+                songId: song.id,
+                title: song.title,
+                artist: song.artist,
+                startedAt: String(Int(Date().timeIntervalSince1970)),
+                durationSec: recorder.durationSec(),
+                sampleRate: 48000,
+                isAccompaniment: currentInfo?.isAccompaniment ?? true,
+                totalScore: scorer.average,
+                grade: scorer.grade,
+                lineScores: scorer.allScores)
+            RecordingStore.saveMeta(meta)
+            RecentStore.last = song
+            showResult(score: scorer.average, grade: scorer.grade)
+        } else if !valid {
+            showShortToast("录制时间太短，未保存")
+        }
+    }
+
+    private func showResult(score: Int, grade: String) {
+        let alert = UIAlertController(
+            title: "演唱完成 · \(grade)",
+            message: "本次得分 \(score) 分\n录音已保存到「已录」，可试听或分享。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道啦", style: .default))
+        present(alert, animated: true)
+    }
+
+    private func showShortToast(_ text: String) {
+        recStatusLabel.text = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.recStatusLabel.text = ""
         }
     }
 
@@ -329,57 +613,21 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func startEarbackIfNeeded() {
         guard earbackSwitch.isOn, !engine.isRunning else { return }
-        let session = AVAudioSession.sharedInstance()
-        switch session.recordPermission {
-        case .granted:
+        if case .granted = AVAudioSession.sharedInstance().recordPermission {
             do {
                 try engine.start(speaker: false)
                 engine.passthrough = true
                 engine.volume = earbackVolumeSlider.value
             } catch {
                 earbackSwitch.setOn(false, animated: true)
-                let alert = UIAlertController(
-                    title: "耳返启动失败",
-                    message: "\(error)\n请检查麦克风权限；伴奏仍会正常播放。",
-                    preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "好", style: .default))
-                present(alert, animated: true)
             }
-        case .undetermined:
-            session.requestRecordPermission { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self = self else { return }
-                    if granted {
-                        self.startEarbackIfNeeded()
-                    } else {
-                        self.earbackSwitch.setOn(false, animated: true)
-                        EarbackPrefs.enabled = false
-                    }
-                }
-            }
-        case .denied:
-            earbackSwitch.setOn(false, animated: true)
-            EarbackPrefs.enabled = false
-            let alert = UIAlertController(
-                title: "麦克风未授权",
-                message: "请到 系统设置 > Singing 打开麦克风权限后再开启耳返；伴奏仍可正常播放。",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default))
-            present(alert, animated: true)
-        @unknown default:
-            break
         }
     }
 
     @objc private func earbackToggled() {
         EarbackPrefs.enabled = earbackSwitch.isOn
-        UISelectionFeedbackGenerator().selectionChanged()
         if earbackSwitch.isOn {
-            if engine.isRunning {
-                engine.passthrough = true
-            } else {
-                startEarbackIfNeeded()
-            }
+            if engine.isRunning { engine.passthrough = true } else { startEarbackIfNeeded() }
         } else {
             engine.passthrough = false
         }
@@ -421,19 +669,13 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         updateLyrics(at: p.currentTime, force: true)
     }
 
-    /// 点歌词任意一行 → 直接跳到那一句（卡拉OK点唱机的“点哪唱哪”）
     @objc private func lyricTapped(_ g: UITapGestureRecognizer) {
         guard let p = player, let i = g.view?.tag, i >= 0, i < lines.count else { return }
         didFinish = false
         p.currentTime = lines[i].time
-        if !p.isPlaying {
-            p.play()
-            setPlayIcon("pause.fill")
-            startTimer()
-        }
+        if !p.isPlaying { p.play(); setPlayIcon("pause.fill"); startTimer() }
         progressSlider.value = Float(p.currentTime)
         updateLyrics(at: p.currentTime, force: true)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -447,6 +689,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             self.timeLabel.text = self.timeText(d, d)
             self.updateLyrics(at: d + 100, force: true)
             self.setPlayIcon("arrow.counterclockwise")
+            if self.recState == .recording { self.finishRecording(save: true) }
         }
     }
 
@@ -462,11 +705,20 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private func tick() {
         guard let p = player else { return }
         let t = p.currentTime
-        if !progressSlider.isTracking {
-            progressSlider.value = Float(t)
-        }
+        if !progressSlider.isTracking { progressSlider.value = Float(t) }
         timeLabel.text = timeText(t, p.duration)
         updateLyrics(at: t)
+
+        if recState == .recording {
+            let level = recorder.currentLevel()
+            recorder.resetPeak()
+            levelWidth?.isActive = false
+            levelWidth = levelFill.widthAnchor.constraint(equalTo: levelView.widthAnchor, multiplier: CGFloat(level))
+            levelWidth?.isActive = true
+            let sec = Int(recorder.durationSec())
+            recStatusLabel.text = String(format: "● 正在录制 %02d:%02d", sec / 60, sec % 60)
+            scorer.sample(level)
+        }
     }
 
     private func timeText(_ t: TimeInterval, _ d: TimeInterval) -> String {
@@ -477,13 +729,18 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func stopAll() {
         timer?.invalidate()
+        countdownTimer?.invalidate()
         timer = nil
+        countdownTimer = nil
+        if recState == .recording { recorder.stop() }
+        recState = .idle
         player?.stop()
         player = nil
+        engine.recorder = nil
         engine.stop()
     }
 
-    // MARK: - 歌词同步
+    // MARK: - 歌词同步 + 句末评分
 
     private func updateLyrics(at t: TimeInterval, force: Bool = false) {
         guard !lines.isEmpty, labels.count == lines.count else { return }
@@ -492,10 +749,20 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             if lines[i].time <= t + 0.05 { idx = i } else { break }
         }
         if idx != activeIndex || force {
+            // 句末：给上一句打分并弹气泡
+            if recState == .recording, activeIndex >= 0, activeIndex < bubbleLabels.count {
+                if let s = scorer.finishLine() {
+                    let b = bubbleLabels[activeIndex]
+                    b.text = "\(s)"
+                    b.isHidden = false
+                    scoreLabel.text = "累计得分 \(scorer.average) 分 · 已评 \(scorer.scoredCount) 句"
+                }
+            }
             activeIndex = idx
             lastFilled = -1
             refreshStyle()
             if idx >= 0 { scrollToActive() }
+            if recState == .recording { scorer.beginLine() }
         }
         guard idx >= 0 else { return }
         let line = lines[idx]
@@ -512,10 +779,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private func refreshStyle() {
         for (i, label) in labels.enumerated() {
             if i == activeIndex {
-                label.font = UIFont.systemFont(ofSize: 20, weight: .semibold)
+                label.font = UIFont.systemFont(ofSize: 19, weight: .semibold)
                 label.textColor = .label
             } else {
-                label.font = UIFont.systemFont(ofSize: 16, weight: .regular)
+                label.font = UIFont.systemFont(ofSize: 15, weight: .regular)
                 label.textColor = i < activeIndex ? UIColor.tertiaryLabel : UIColor.secondaryLabel
                 label.attributedText = nil
                 label.text = lines[i].text
@@ -525,7 +792,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     /// 激活行：已唱到的前缀用主文字色，未唱部分用次要色
     private func karaokeText(_ text: String, filled: Int) -> NSAttributedString {
-        let font = UIFont.systemFont(ofSize: 20, weight: .semibold)
+        let font = UIFont.systemFont(ofSize: 19, weight: .semibold)
         let attr = NSMutableAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: UIColor.secondaryLabel
