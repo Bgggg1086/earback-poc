@@ -16,6 +16,10 @@
 		A01000000000000000000009 /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000A /* HomeViewController.swift */; };
 		A0100000000000000000000A /* SearchViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000B /* SearchViewController.swift */; };
 		A0100000000000000000000B /* ProfileViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000C /* ProfileViewController.swift */; };
+		A0100000000000000000000C /* RecordingKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000D /* RecordingKit.swift */; };
+		A0100000000000000000000D /* ScoreEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000E /* ScoreEngine.swift */; };
+		A0100000000000000000000E /* SelectedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000F /* SelectedStore.swift */; };
+		A0100000000000000000000F /* LibraryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000010 /* LibraryViewController.swift */; };
 		A01000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000007 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -30,6 +34,10 @@
 		A0200000000000000000000A /* HomeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViewController.swift; sourceTree = "<group>"; };
 		A0200000000000000000000B /* SearchViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewController.swift; sourceTree = "<group>"; };
 		A0200000000000000000000C /* ProfileViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViewController.swift; sourceTree = "<group>"; };
+		A0200000000000000000000D /* RecordingKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingKit.swift; sourceTree = "<group>"; };
+		A0200000000000000000000E /* ScoreEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreEngine.swift; sourceTree = "<group>"; };
+		A0200000000000000000000F /* SelectedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedStore.swift; sourceTree = "<group>"; };
+		A02000000000000000000010 /* LibraryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewController.swift; sourceTree = "<group>"; };
 		A02000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -64,6 +72,10 @@
 				A0200000000000000000000A /* HomeViewController.swift */,
 				A0200000000000000000000B /* SearchViewController.swift */,
 				A0200000000000000000000C /* ProfileViewController.swift */,
+				A0200000000000000000000D /* RecordingKit.swift */,
+				A0200000000000000000000E /* ScoreEngine.swift */,
+				A0200000000000000000000F /* SelectedStore.swift */,
+				A02000000000000000000010 /* LibraryViewController.swift */,
 				A02000000000000000000007 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -153,6 +165,10 @@
 				A01000000000000000000009 /* HomeViewController.swift in Sources */,
 				A0100000000000000000000A /* SearchViewController.swift in Sources */,
 				A0100000000000000000000B /* ProfileViewController.swift in Sources */,
+				A0100000000000000000000C /* RecordingKit.swift in Sources */,
+				A0100000000000000000000D /* ScoreEngine.swift in Sources */,
+				A0100000000000000000000E /* SelectedStore.swift in Sources */,
+				A0100000000000000000000F /* LibraryViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
