@@ -1,10 +1,10 @@
 import UIKit
 
-/// 点歌页：顶部系统搜索栏 + 全部/伴奏筛选 + 结果列表（输入即搜，自动防抖）
+/// 点歌页：顶部系统搜索栏 + 全部/伴奏/原唱筛选 + 结果列表（行内 唱/听/+选）
 final class SearchViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, UISearchBarDelegate {
 
     private let api = MusicAPI()
-    private let segmented = UISegmentedControl(items: ["全部", "伴奏"])
+    private let segmented = UISegmentedControl(items: ["全部", "伴奏", "原唱"])
     private let table = UITableView(frame: .zero, style: .insetGrouped)
 
     private lazy var searchController: UISearchController = {
@@ -44,10 +44,10 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         table.dataSource = self
         table.delegate = self
         table.backgroundColor = .systemGroupedBackground
-        table.rowHeight = 62
+        table.rowHeight = 68
         table.keyboardDismissMode = .onDrag
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "song")
+        table.register(SongRowCell.self, forCellReuseIdentifier: "song")
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
 
@@ -62,11 +62,14 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
             table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
-
+        // #12 底部留白，避免最后一行被 TabBar 遮挡
+        table.contentInset.bottom = 24
         refreshEmptyHint()
+
+        // 伴奏索引：进点歌页时拉一次（有缓存则秒开）
+        api.loadAccIndex()
     }
 
-    /// 从首页「快速 K 歌」进入：直接激活搜索框并弹键盘
     func activateSearch() {
         loadViewIfNeeded()
         searchController.isActive = true
@@ -75,7 +78,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         }
     }
 
-    // MARK: - 搜索（输入即搜 + 0.35s 防抖，后发请求覆盖先发结果）
+    // MARK: - 搜索
 
     func updateSearchResults(for searchController: UISearchController) {
         let q = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,16 +86,11 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
         guard !q.isEmpty else {
             requestToken += 1
-            allSongs = []
-            songs = []
-            lastQuery = ""
-            didSearch = false
-            searchError = nil
-            table.reloadData()
-            refreshEmptyHint()
+            allSongs = []; songs = []; lastQuery = ""
+            didSearch = false; searchError = nil
+            table.reloadData(); refreshEmptyHint()
             return
         }
-
         let work = DispatchWorkItem { [weak self] in self?.runSearch(q) }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
@@ -127,13 +125,17 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         }
     }
 
-    @objc private func scopeChanged() {
-        applyFilter()
-    }
+    @objc private func scopeChanged() { applyFilter() }
 
     private func applyFilter() {
-        let onlyAccompaniment = segmented.selectedSegmentIndex == 1
-        songs = onlyAccompaniment ? allSongs.filter { $0.isAccompaniment } : allSongs
+        switch segmented.selectedSegmentIndex {
+        case 1:  // 伴奏：标题/标签带伴奏关键词，或命中伴奏索引
+            songs = allSongs.filter { $0.isAccompaniment || AccIndex.url(for: $0.title) != nil }
+        case 2:  // 原唱：不带伴奏关键词
+            songs = allSongs.filter { !$0.isAccompaniment }
+        default:
+            songs = allSongs
+        }
         table.reloadData()
         refreshEmptyHint()
     }
@@ -161,46 +163,111 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
             if allSongs.isEmpty {
                 return "没有找到「\(lastQuery)」\n换个关键词试试，比如只搜歌名或歌手"
             }
-            return "「\(lastQuery)」的结果里没有伴奏\n切到「全部」可以选原版跟唱"
+            return "这个分类下没有歌\n切到「全部」看看"
         }
-        return "输入歌名或歌手，边打字边出结果\n也可以搜“晴天 伴奏”这类带伴奏关键词的歌"
+        return "输入歌名或歌手，边打字边出结果\n搜到后点「唱」用伴奏，点「听」听原唱"
     }
 
     // MARK: - 表格
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        songs.count
-    }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { songs.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! SongRowCell
         let s = songs[indexPath.row]
+        let hasAcc = AccIndex.url(for: s.title) != nil
+        cell.configure(title: s.title, artist: s.artist, duration: s.duration, hasAcc: hasAcc)
 
-        var content = UIListContentConfiguration.subtitleCell()
-        content.image = UIImage(systemName: s.isAccompaniment ? "music.mic" : "music.note")
-        content.imageProperties.tintColor = s.isAccompaniment ? Theme.accent : .secondaryLabel
-        content.imageProperties.maximumSize = CGSize(width: 30, height: 30)
-
-        content.text = s.title
-        let tagText = s.isAccompaniment ? "伴奏" : ""
-        content.secondaryText = [tagText, s.artist, s.duration]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
-
-        content.textProperties.numberOfLines = 2
-        content.textProperties.color = .label
-        content.secondaryTextProperties.numberOfLines = 1
-        content.secondaryTextProperties.color = .secondaryLabel
-
-        cell.contentConfiguration = content
-        cell.accessoryType = .disclosureIndicator
+        cell.onSing = { [weak self] in
+            guard let self = self else { return }
+            self.navigationController?.pushViewController(PlayerViewController(song: s), animated: true)
+        }
+        cell.onListen = { [weak self] in
+            guard let self = self else { return }
+            // 听原唱：强制原唱
+            let vc = PlayerViewController(song: s, forceOriginal: true)
+            self.navigationController?.pushViewController(vc, animated: true)
+        }
+        cell.onAdd = { [weak self] in
+            guard let self = self else { return }
+            let added = SelectedStore.add(s)
+            let h = UIAlertController(title: added ? "已加入已选" : "已在已选里",
+                                      message: nil, preferredStyle: .alert)
+            h.addAction(UIAlertAction(title: "好", style: .default))
+            self.present(h, animated: true)
+        }
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard indexPath.row < songs.count else { return }
-        let vc = PlayerViewController(song: songs[indexPath.row])
-        navigationController?.pushViewController(vc, animated: true)
+        navigationController?.pushViewController(PlayerViewController(song: songs[indexPath.row]), animated: true)
     }
+}
+
+private final class SongRowCell: UITableViewCell {
+    var onSing: (() -> Void)?
+    var onListen: (() -> Void)?
+    var onAdd: (() -> Void)?
+
+    private let titleLabel = UILabel()
+    private let subLabel = UILabel()
+    private let singBtn = UIButton(type: .system)
+    private let listenBtn = UIButton(type: .system)
+    private let addBtn = UIButton(type: .system)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.numberOfLines = 1
+        subLabel.font = .systemFont(ofSize: 12)
+        subLabel.textColor = .secondaryLabel
+        subLabel.numberOfLines = 1
+
+        singBtn.setTitle("唱", for: .normal)
+        listenBtn.setTitle("听", for: .normal)
+        addBtn.setImage(UIImage(systemName: "plus.circle"), for: .normal)
+        for b in [singBtn, listenBtn, addBtn] {
+            var c = UIButton.Configuration.tinted()
+            c.cornerStyle = .capsule
+            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 11, bottom: 4, trailing: 11)
+            b.configuration = c
+        }
+        singBtn.addTarget(self, action: #selector(sing), for: .touchUpInside)
+        listenBtn.addTarget(self, action: #selector(listen), for: .touchUpInside)
+        addBtn.addTarget(self, action: #selector(add), for: .touchUpInside)
+
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        let btnStack = UIStackView(arrangedSubviews: [singBtn, listenBtn, addBtn])
+        btnStack.axis = .horizontal
+        btnStack.spacing = 5
+        let root = UIStackView(arrangedSubviews: [textStack, btnStack])
+        root.axis = .horizontal
+        root.alignment = .center
+        root.spacing = 8
+        root.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(root)
+        NSLayoutConstraint.activate([
+            root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(title: String, artist: String, duration: String, hasAcc: Bool) {
+        titleLabel.text = title
+        let acc = hasAcc ? "有伴奏 · " : ""
+        subLabel.text = acc + [artist, duration].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    @objc private func sing() { onSing?() }
+    @objc private func listen() { onListen?() }
+    @objc private func add() { onAdd?() }
 }
