@@ -10,8 +10,7 @@ enum Theme {
     }
 }
 
-/// 根控制器：底部三个 Tab —— 发现 / 点歌 / 我的
-/// 中间的快捷入口不再重复出现在首页，导航只保留这一处。
+/// 根控制器：底部五个 Tab —— 发现 / 点歌 / 已选 / 已录 / 我的
 final class ViewController: UITabBarController {
 
     override func viewDidLoad() {
@@ -28,11 +27,15 @@ final class ViewController: UITabBarController {
         home.onQuickStart = { [weak self] in self?.openSearch() }
 
         let search = SearchViewController()
+        let selected = SelectedSongsViewController()
+        let recorded = RecordedSongsViewController()
         let profile = ProfileViewController()
 
         let items: [(UIViewController, String, String)] = [
             (home, "发现", "house.fill"),
             (search, "点歌", "mic.fill"),
+            (selected, "已选", "music.note.list"),
+            (recorded, "已录", "opticaldisc"),
             (profile, "我的", "person.crop.circle")
         ]
         viewControllers = items.map { vc, tabTitle, icon in
@@ -44,6 +47,9 @@ final class ViewController: UITabBarController {
                                           selectedImage: nil)
             return nav
         }
+
+        // 后台拉一次伴奏索引，进点歌页即可按“有伴奏”筛选
+        MusicAPI().loadAccIndex()
     }
 
     /// 从“发现”页的「快速 K 歌」跳到点歌页并直接弹出键盘
