@@ -27,13 +27,61 @@ struct PlayResult {
     let artist: String
     let lyric: String
     let src: String
+    /// 本次实际播放的是伴奏还是原唱（供 UI 显示与切换）
+    let isAccompaniment: Bool
+}
+
+// MARK: - 伴奏索引（曲库伴奏不全，按“标准化歌名”匹配）
+/// 服务端 /api/acc/list 返回全量伴奏索引；App 启动时拉一次缓存到内存。
+/// 播放时按标准化歌名查：有伴奏就用伴奏直链，没有才用原唱。
+enum AccIndex {
+    private static var byTitle: [String: String] = [:]   // 标准歌名 -> 相对URL
+    private static var meta: [String: String] = [:]      // 标准歌名 -> 来源(官方KTV伴奏/AI分离/...)
+    private static let lock = NSLock()
+
+    /// 去掉括号内容、空格、标点，统一大小写，用于歌名匹配
+    static func normalized(_ s: String) -> String {
+        var t = s.lowercased()
+        // 去掉中英文括号及其内容（如 (Live)、（伴奏））
+        t = t.replacingOccurrences(of: "\\([^)]*\\)", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "（[^）]*）", with: "", options: .regularExpression)
+        // 只保留字母、数字、CJK 统一汉字，去掉空格与标点
+        var out = ""
+        for scalar in t.unicodeScalars {
+            let v = scalar.value
+            let isAlphaNum = (v >= 48 && v <= 57) || (v >= 97 && v <= 122)   // 0-9, a-z
+            let isCJK = (v >= 0x4E00 && v <= 0x9FFF)                          // 常用汉字
+            if isAlphaNum || isCJK { out.unicodeScalars.append(scalar) }
+        }
+        return out
+    }
+
+    /// 用 /api/acc/list 的 list 合并索引
+    static func merge(_ list: [[String: Any]]) {
+        lock.lock()
+        defer { lock.unlock() }
+        for it in list {
+            guard let song = it["song"] as? String,
+                  let url = it["url"] as? String, !song.isEmpty, !url.isEmpty else { continue }
+            let key = normalized(song)
+            if byTitle[key] == nil {
+                byTitle[key] = url
+                meta[key] = (it["source"] as? String) ?? ""
+            }
+        }
+    }
+
+    static func url(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return byTitle[normalized(title)] }
+    static func source(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return meta[normalized(title)] }
+    static var count: Int { lock.lock(); defer { lock.unlock() }; return byTitle.count }
 }
 
 // MARK: - 服务器配置（可在“我的 → 服务器配置”里改）
 
 struct ServerConfig {
-    static let defaultBase = "https://my-music-player-96559.app.workbuddy.host"
-    static let defaultShareCode = "LE6KMPODAY"
+    // 新平台地址（2026-12-20 实测可用：曲库更全、有伴奏接口）
+    static let defaultBase = "https://melody-music.app.workbuddy.host"
+    static let defaultShareCode = "CJZZHM3SZJ"
     static let defaultKey = "1122333"
 
     static var base: String {
@@ -99,13 +147,14 @@ enum EarbackPrefs {
         set { UserDefaults.standard.set(newValue, forKey: onKey) }
     }
 
-    /// 耳返增益 0~2，默认 1.2（阶段一实测偏小，略推一点）
+    /// 耳返增益 0~3（默认 1.2）。上限从 2 提到 3，解决“声音偏小”。
+    static let maxVolume: Float = 3.0
     static var volume: Float {
         get {
             let v = (UserDefaults.standard.object(forKey: volKey) as? Double) ?? 1.2
-            return Float(max(0.0, min(2.0, v)))
+            return Float(max(0.0, min(Double(maxVolume), v)))
         }
-        set { UserDefaults.standard.set(Double(max(0.0, min(2.0, newValue))), forKey: volKey) }
+        set { UserDefaults.standard.set(Double(max(0.0, min(maxVolume, newValue))), forKey: volKey) }
     }
 }
 
@@ -211,7 +260,7 @@ final class MusicAPI {
         }
     }
 
-    /// 热门点唱（服务端 /api/hot；artist 传歌手名 → 该歌手的歌单，由调用方取前 10 首）
+    /// 热门点唱（服务端 /api/hot；artist 传歌手名 → 该歌手的歌单）
     func hot(artist: String, completion: @escaping (Result<[Song], Error>) -> Void) {
         guard let url = makeURL(path: "/api/hot", query: ["a": artist]) else {
             completion(.failure(APIError.badURL))
@@ -227,8 +276,24 @@ final class MusicAPI {
         }
     }
 
-    /// 取播放直链 + 歌词
-    func play(song: Song, completion: @escaping (Result<PlayResult, Error>) -> Void) {
+    /// 拉取全量伴奏索引（App 启动/进点歌页时调一次，缓存到 AccIndex）
+    func loadAccIndex(completion: (() -> Void)? = nil) {
+        guard let url = makeURL(path: "/api/acc/list", query: [:]) else { completion?(); return }
+        getJSON(url) { result in
+            if case .success(let dict) = result,
+               let list = dict["list"] as? [[String: Any]] {
+                AccIndex.merge(list)
+            }
+            DispatchQueue.main.async { completion?() }
+        }
+    }
+
+    /// 取播放直链 + 歌词。
+    /// - preferAccompaniment: true 时若伴奏索引里有这首歌，用伴奏直链替换原唱（歌词仍取自 /api/play）
+    /// - 传 false 则强制原唱（用于“听原唱”）
+    func play(song: Song,
+              preferAccompaniment: Bool = true,
+              completion: @escaping (Result<PlayResult, Error>) -> Void) {
         guard let url = makeURL(path: "/api/play", query: [
             "id": song.id,
             "t": song.title,
@@ -252,12 +317,21 @@ final class MusicAPI {
                     completion(.failure(APIError.server("没有播放地址")))
                     return
                 }
+                let selfRef = self
+                var playURL = selfRef?.absoluteMediaURL(raw) ?? raw
+                var usedAcc = false
+                // 伴奏优先：命中伴奏索引就用伴奏直链
+                if preferAccompaniment, let accURL = AccIndex.url(for: song.title) {
+                    playURL = selfRef?.absoluteMediaURL(accURL) ?? accURL
+                    usedAcc = true
+                }
                 let info = PlayResult(
-                    url: self?.absoluteMediaURL(raw) ?? raw,
+                    url: playURL,
                     title: (dict["title"] as? String) ?? song.title,
                     artist: (dict["artist"] as? String) ?? song.artist,
                     lyric: (dict["lyric"] as? String) ?? "",
-                    src: (dict["src"] as? String) ?? "")
+                    src: usedAcc ? (AccIndex.source(for: song.title) ?? "伴奏") : (dict["src"] as? String ?? ""),
+                    isAccompaniment: usedAcc)
                 completion(.success(info))
             }
         }
