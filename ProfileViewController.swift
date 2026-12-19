@@ -228,7 +228,7 @@ private final class EarbackVolumeCell: UITableViewCell {
         titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         slider.minimumValue = 0
-        slider.maximumValue = 2
+        slider.maximumValue = EarbackPrefs.maxVolume
         slider.value = EarbackPrefs.volume
         slider.minimumTrackTintColor = Theme.accent
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
