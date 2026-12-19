@@ -250,13 +250,13 @@ private final class SongRowCell: UITableViewCell {
         root.alignment = .center
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         contentView.addSubview(root)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
-            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
         ])
     }
 
