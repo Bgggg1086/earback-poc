@@ -58,6 +58,8 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
         table.rowHeight = UITableView.automaticDimension
         table.estimatedRowHeight = 64
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        // #12 底部留白，避免最后一行被 TabBar 遮挡
+        table.contentInset.bottom = 24
 
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
@@ -251,10 +253,10 @@ private final class HeroCell: UITableViewCell {
         card.layer.shadowOffset = CGSize(width: 0, height: 6)
 
         titleLabel.text = "开始唱歌"
-        titleLabel.font = .systemFont(ofSize: 30, weight: .bold)
+        titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
         titleLabel.textColor = .label
 
-        subtitleLabel.text = "伴奏 · 实时耳返 · 逐字歌词"
+        subtitleLabel.text = "伴奏 · 实时耳返 · 逐句歌词 · 句末评分"
         subtitleLabel.font = .systemFont(ofSize: 14, weight: .regular)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.numberOfLines = 0
@@ -294,7 +296,7 @@ private final class HeroCell: UITableViewCell {
             card.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             card.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
 
-            titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 22),
+            titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
             titleLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22),
 
@@ -302,12 +304,12 @@ private final class HeroCell: UITableViewCell {
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -136),
 
-            waveIcon.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            waveIcon.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
             waveIcon.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
-            waveIcon.widthAnchor.constraint(equalToConstant: 110),
-            waveIcon.heightAnchor.constraint(equalToConstant: 78),
+            waveIcon.widthAnchor.constraint(equalToConstant: 80),
+            waveIcon.heightAnchor.constraint(equalToConstant: 56),
 
-            startButton.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 18),
+            startButton.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 12),
             startButton.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             startButton.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22),
             startButton.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -20)
