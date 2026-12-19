@@ -32,7 +32,10 @@ final class RemoteIOEngine {
 
     // 产品路径参数
     var passthrough = true   // true =  mic 直通耳返；测量时自动关掉避免啸叫
-    var volume: Float = 1.0  // 耳返增益（0~2，限幅防爆音）
+    var volume: Float = 1.0  // 耳返增益（0~3，软限幅防爆音）
+
+    /// 录音出口：由演唱页注入。音频回调里只把原始麦克风样本拷进去（不乘耳返音量）。
+    var recorder: VocalRecorder?
 
     /// 引擎是否在运行
     var isRunning: Bool { ioUnit != nil }
@@ -181,13 +184,23 @@ final class RemoteIOEngine {
         }
 
         // 产品路径：mic -> 效果插入点 -> 耳返输出
+        // 增益上限提到 3×，用 tanh 软限幅替代硬钳位，避免削顶失真
         for i in 0..<frames {
             let raw = inputSamples[i] * volume
-            let v = passthrough ? max(-1.0, min(1.0, raw)) : 0
+            let v = passthrough ? softClip(raw) : 0
             for b in outBufs {
                 if let p = b.mData?.assumingMemoryBound(to: Float.self) { p[i] = v }
             }
         }
+        // 录音：把原始麦克风样本（未乘耳返增益）拷给录音器；回调里只 memcpy
+        if let rec = recorder, rec.isRecording {
+            rec.write(inputSamples, count: frames)
+        }
+    }
+
+    /// tanh 软限幅：小信号近似线性放大，大信号平滑压到 ±1，不削顶
+    private func softClip(_ x: Float) -> Float {
+        return tanh(x)
     }
 
     private func finishMeasurement() {
