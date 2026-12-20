@@ -17,16 +17,20 @@ final class VocalRecorder {
     private(set) var isRecording = false
     private var peakValue: Float = 0         // 电平条用
 
-    /// 开始录音：在 Documents/Singing/takes/<takeId>/ 建目录并打开 vocal.caf
+    /// 开始录音：写到 Documents/Singing/takes/<takeId>/vocal.caf
     func start(takeId: String) throws {
+        try start(at: RecordingStore.vocalURL(takeId: takeId))
+    }
+
+    /// 开始录音到指定文件（逐句重唱写某个分段、整首演唱写 vocal.caf 都用它）
+    func start(at url: URL) throws {
         stateLock.lock()
         let already = isRecording
         stateLock.unlock()
         if already { return }
 
-        let dir = RecordingStore.takeDir(takeId: takeId)
+        let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
-        let url = dir.appendingPathComponent("vocal.caf")
         FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
 
         let fmt = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
@@ -64,7 +68,7 @@ final class VocalRecorder {
         if let batch = batch { drainQueue.async { [weak self] in self?.flush(batch) } }
     }
 
-    /// 停止录音：残余刷盘、关闭文件，返回是否录到足够时长（≥3 秒）
+    /// 停止录音：残余刷盘、关闭文件；返回是否录到了样本（时长校验交给调用方）
     @discardableResult
     func stop() -> Bool {
         stateLock.lock()
@@ -78,7 +82,7 @@ final class VocalRecorder {
         if !tail.isEmpty { flush(tail) }
         drainQueue.sync { }               // 等所有 async flush 完成
         audioFile = nil
-        return frames > Int(sampleRate) * 3
+        return frames > 0
     }
 
     /// 当前电平 0~1（主线程读）
@@ -121,6 +125,14 @@ struct TakeMeta: Codable {
     var totalScore: Int?
     var grade: String?
     var lineScores: [Int]?
+    /// 原始 LRC 歌词（逐句编辑按它显示与定位）
+    var lyricRaw: String? = nil
+    /// 每句歌词的开始时间（秒），与分段一一对应
+    var lineStarts: [Double]? = nil
+    /// 混响湿度 0~1（上次保存的值）
+    var reverb: Double? = nil
+    /// 录唱时使用的返听音效预设 id（导出时复现同一套 FX 链）
+    var fxPresetId: String? = nil
 }
 
 enum RecordingStore {
@@ -184,14 +196,178 @@ enum RecordingStore {
 
     static func usedBytes() -> Int64 {
         ensureRoot()
-        guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
         var total: Int64 = 0
-        for d in dirs where (try? d.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-            if let files = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: [.fileSizeKey]) {
-                for f in files {
-                    if let n = try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize { total += Int64(n) }
-                }
-            }
+        for t in allTakes() {
+            total += dirSize(takeDir(takeId: t.takeId))
+        }
+        return total
+    }
+
+    // MARK: - 逐句分段（录音按歌词句边界切开存，供逐句重唱替换）
+
+    static func segmentsDir(takeId: String) -> URL {
+        takeDir(takeId: takeId).appendingPathComponent("segments", isDirectory: true)
+    }
+
+    static func segmentURL(takeId: String, index: Int) -> URL {
+        segmentsDir(takeId: takeId).appendingPathComponent(String(format: "%03d.caf", index))
+    }
+
+    /// 拼接后的工作人声（编辑试听 / 混音导出用）
+    static func workVocalURL(takeId: String) -> URL {
+        takeDir(takeId: takeId).appendingPathComponent("vocal_work.caf")
+    }
+
+    /// 混音成品固定为 MP3（分享要求）
+    static func mixURL(takeId: String) -> URL {
+        takeDir(takeId: takeId).appendingPathComponent("mix.mp3")
+    }
+
+    /// 分享用文件：优先 MP3 混音；不存在时尝试即时生成 MP3，失败才退回原始人声
+    static func shareableURL(takeId: String) -> URL {
+        let m = mixURL(takeId: takeId)
+        if FileManager.default.fileExists(atPath: m.path) { return m }
+        if let mp3 = ensureMP3(takeId: takeId) { return mp3 }
+        return vocalURL(takeId: takeId)
+    }
+
+    /// 保证该录音有一份 MP3 可分享：
+    /// 1) 已有 mix.mp3 直接用；2) 旧版 mix.m4a 转码成 MP3；3) 用工作人声 + 已存混响导出人声版 MP3。
+    @discardableResult
+    static func ensureMP3(takeId: String, reverbWet: Float? = nil) -> URL? {
+        let mp3 = mixURL(takeId: takeId)
+        if FileManager.default.fileExists(atPath: mp3.path) { return mp3 }
+
+        let legacy = takeDir(takeId: takeId).appendingPathComponent("mix.m4a")
+        if FileManager.default.fileExists(atPath: legacy.path),
+           let s = AudioIO.readMono48k(url: legacy), !s.isEmpty,
+           MP3Encoder.encode(samples: s, sampleRate: 48000, bitrate: 128, to: mp3) {
+            return mp3
+        }
+
+        let meta = loadMeta(takeId: takeId)
+        let wet = reverbWet ?? Float(meta?.reverb ?? 0)
+        var vocal = readWorkVocal(takeId: takeId) ?? []
+        if vocal.isEmpty {
+            vocal = AudioIO.readMono48k(url: vocalURL(takeId: takeId)) ?? []
+        }
+        guard !vocal.isEmpty else { return nil }
+        let voc = AudioIO.reverb(vocal, wet: wet)
+        return MP3Encoder.encode(samples: voc, sampleRate: 48000, bitrate: 128, to: mp3) ? mp3 : nil
+    }
+
+    /// 跳过前奏录音时，在已录人声开头补静音，让整条人声与歌曲时间轴对齐
+    static func padLeadingSilence(takeId: String, seconds: Double) {
+        guard seconds > 0.02 else { return }
+        let url = vocalURL(takeId: takeId)
+        guard let raw = AudioIO.readMono48k(url: url), !raw.isEmpty else { return }
+        let padCount = Int(seconds * AudioIO.sr)
+        guard padCount > 0 else { return }
+        var padded = [Float](repeating: 0, count: padCount)
+        padded.append(contentsOf: raw)
+        _ = AudioIO.writeCAF(padded, to: url)
+    }
+
+    static func hasSegments(takeId: String) -> Bool {
+        return segmentCount(takeId: takeId) > 0
+    }
+
+    static func segmentCount(takeId: String) -> Int {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: segmentsDir(takeId: takeId), includingPropertiesForKeys: nil) else { return 0 }
+        return files.filter { $0.pathExtension == "caf" }.count
+    }
+
+    /// 句边界：边界[0] = 0（前奏/第 0 段），边界[i+1] = 第 i 句开始前 0.25s。
+    /// 段落 i 覆盖 [边界[i], 边界[i+1])，最后一段到录音结尾。
+    static func boundaries(lineStarts: [Double], duration: Double) -> [Double] {
+        guard duration > 0.2 else { return [] }
+        var fixed: [Double] = [0]
+        for t in lineStarts {
+            let want = max(0.05, min(t - 0.25, duration))
+            let prev = fixed.last ?? 0
+            let v = min(duration, max(want, prev + 0.05))
+            if v < duration - 0.01 { fixed.append(v) }
+        }
+        return fixed
+    }
+
+    /// 第 lineIndex 句歌词对应的分段号（= lineIndex + 1）与时间窗
+    static func window(forLine lineIndex: Int, lineStarts: [Double], duration: Double) -> (segment: Int, start: Double, end: Double)? {
+        let b = boundaries(lineStarts: lineStarts, duration: duration)
+        let seg = lineIndex + 1
+        guard seg >= 0, seg < b.count else { return nil }
+        let start = b[seg]
+        let end = seg + 1 < b.count ? b[seg + 1] : duration
+        guard end - start > 0.15 else { return nil }
+        return (seg, start, end)
+    }
+
+    @discardableResult
+    static func sliceIntoSegments(takeId: String, lineStarts: [Double], duration: Double) -> Bool {
+        let vocal = vocalURL(takeId: takeId)
+        guard let raw = AudioIO.readMono48k(url: vocal), !raw.isEmpty else { return false }
+        let total = Double(raw.count) / AudioIO.sr
+        let b = boundaries(lineStarts: lineStarts, duration: max(duration, 0.1))
+        guard !b.isEmpty, total > 0 else { return false }
+
+        let segDir = segmentsDir(takeId: takeId)
+        try? FileManager.default.createDirectory(at: segDir, withIntermediateDirectories: true)
+        // 清掉旧分段
+        if let old = try? FileManager.default.contentsOfDirectory(at: segDir, includingPropertiesForKeys: nil) {
+            for f in old { try? FileManager.default.removeItem(at: f) }
+        }
+
+        var allOK = true
+        for i in 0..<b.count {
+            let s = max(0, min(Int(b[i] * AudioIO.sr), raw.count - 1))
+            let e = i + 1 < b.count ? min(Int(b[i + 1] * AudioIO.sr), raw.count) : raw.count
+            let seg = Array(raw[s..<max(s + 1, e)])
+            if !AudioIO.writeCAF(seg, to: segmentURL(takeId: takeId, index: i)) { allOK = false }
+        }
+        return allOK
+    }
+
+    /// 把所有分段（含重唱替换后的）拼成完整工作人声，返回文件 URL
+    @discardableResult
+    static func assembleWorkVocal(takeId: String) -> URL? {
+        let segDir = segmentsDir(takeId: takeId)
+        guard let files = try? FileManager.default.contentsOfDirectory(at: segDir, includingPropertiesForKeys: nil) else { return nil }
+        let ordered = files.filter { $0.pathExtension == "caf" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !ordered.isEmpty else { return nil }
+        var out: [Float] = []
+        for f in ordered {
+            if let s = AudioIO.readMono48k(url: f) { out.append(contentsOf: s) }
+        }
+        guard !out.isEmpty else { return nil }
+        let url = workVocalURL(takeId: takeId)
+        return AudioIO.writeCAF(out, to: url) ? url : nil
+    }
+
+    /// 保存重唱后的单段
+    @discardableResult
+    static func replaceSegment(takeId: String, index: Int, samples: [Float]) -> Bool {
+        guard !samples.isEmpty else { return false }
+        let dir = segmentsDir(takeId: takeId)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return AudioIO.writeCAF(samples, to: segmentURL(takeId: takeId, index: index))
+    }
+
+    /// 整段采样（重唱评分 / 调试用）
+    static func readWorkVocal(takeId: String) -> [Float]? {
+        if let s = AudioIO.readMono48k(url: workVocalURL(takeId: takeId)), !s.isEmpty { return s }
+        if let s = AudioIO.readMono48k(url: vocalURL(takeId: takeId)), !s.isEmpty { return s }
+        return nil
+    }
+
+    static func updateMeta(_ meta: TakeMeta) {
+        saveMeta(meta)
+    }
+
+    private static func dirSize(_ url: URL) -> Int64 {
+        guard let en = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let f as URL in en {
+            if let n = try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize { total += Int64(n) }
         }
         return total
     }
