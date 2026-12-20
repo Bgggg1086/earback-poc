@@ -47,17 +47,36 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private var didFinish = false
 
     // 录音状态
-    private enum RecState { case idle, countdown, recording }
+    private enum RecState { case idle, preroll, recording }
     private var recState: RecState = .idle
     private var currentTakeId: String?
-    private var countdownTimer: Timer?
-    private var countdownLeft = 3
     private let countdownOverlay = UILabel()
+    private let skipIntroButton = UIButton(type: .system)
+
+    // 演唱准备 / 前奏流程
+    private var recorderStarted = false
+    private var recStartOffset: TimeInterval = 0   // 人声录音从歌曲第几秒开始（前面补静音对齐）
+    private var firstLineTime: TimeInterval = 0
 
     // 播放源
     private var preferAccompaniment = true
     private var forceOriginal: Bool
-    private var currentInfo: PlayResult?
+    private var currentSources: SongSources?
+    private var currentLyricRaw: String = ""
+    private var currentPlayedAcc = false
+    private var loadToken = 0
+    private let media = MediaStore.shared
+
+    // 阶段六：实时音高线 / 音准打分 / 返听调音
+    private let pitchTracker = PitchTracker()
+    private var melody: Melody?
+    private let pitchLine = PitchLineView()
+    private let liveScoreLabel = UILabel()
+    private let liveBar = UIProgressView(progressViewStyle: .bar)
+    private let fxButton = UIButton(type: .system)
+    private var wetOverride: Float?
+    private var liveAccum: Float = 0
+    private var liveCount: Int = 0
 
     init(song: Song, forceOriginal: Bool = false) {
         self.song = song
@@ -72,8 +91,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     deinit {
         timer?.invalidate()
-        countdownTimer?.invalidate()
-        if recState == .recording { recorder.stop() }
+        if recState != .idle && recorderStarted { _ = recorder.stop() }
         player?.stop()
         engine.recorder = nil
         engine.stop()
@@ -91,6 +109,18 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopAll()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard lyricScroll.bounds.height > 0 else { return }
+        // 上下留出至少半个歌词屏高度，保证第一句/最后一句也能滚到正中间
+        let inset = max(120, lyricScroll.bounds.height / 2 - 30)
+        if abs(stackView.layoutMargins.top - inset) > 2 {
+            stackView.layoutMargins = UIEdgeInsets(top: inset, left: 0, bottom: inset, right: 0)
+            lyricScroll.layoutIfNeeded()
+            scrollToActive(animated: false)
+        }
     }
 
     // MARK: - UI
@@ -119,6 +149,27 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         scoreLabel.textColor = Theme.accent
         scoreLabel.textAlignment = .center
         scoreLabel.text = "累计得分 0 分 · 已评 0 句"
+
+        liveScoreLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        liveScoreLabel.textColor = .secondaryLabel
+        liveScoreLabel.textAlignment = .center
+        liveScoreLabel.text = "实时音准 — · 开始唱后显示"
+
+        liveBar.progressTintColor = Theme.accent
+        liveBar.trackTintColor = UIColor.tertiarySystemFill
+        liveBar.progress = 0
+
+        var fxCfg = UIButton.Configuration.tinted()
+        fxCfg.title = "调音"
+        fxCfg.image = UIImage(systemName: "slider.horizontal.3",
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        fxCfg.imagePadding = 4
+        fxCfg.cornerStyle = .capsule
+        fxCfg.baseForegroundColor = Theme.accent
+        fxCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
+        fxButton.configuration = fxCfg
+        fxButton.addTarget(self, action: #selector(fxTapped), for: .touchUpInside)
+        pitchLine.melody = nil
 
         lyricScroll.showsVerticalScrollIndicator = false
         lyricScroll.alwaysBounceVertical = true
@@ -173,6 +224,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
         countdownOverlay.font = .systemFont(ofSize: 80, weight: .bold)
         countdownOverlay.textColor = .white
+        countdownOverlay.isUserInteractionEnabled = false
         countdownOverlay.textAlignment = .center
         countdownOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         countdownOverlay.layer.cornerRadius = 20
@@ -199,17 +251,39 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         earbackVolumeValue.textAlignment = .right
         earbackVolumeValue.text = String(format: "%.1f", EarbackPrefs.volume)
 
+        var skipCfg = UIButton.Configuration.filled()
+        skipCfg.title = "跳过前奏"
+        skipCfg.image = UIImage(systemName: "forward.end.fill",
+                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
+        skipCfg.imagePlacement = .trailing
+        skipCfg.imagePadding = 5
+        skipCfg.cornerStyle = .capsule
+        skipCfg.baseBackgroundColor = .secondarySystemBackground
+        skipCfg.baseForegroundColor = Theme.accent
+        skipCfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        skipIntroButton.configuration = skipCfg
+        skipIntroButton.layer.shadowColor = UIColor.black.cgColor
+        skipIntroButton.layer.shadowOpacity = 0.12
+        skipIntroButton.layer.shadowRadius = 8
+        skipIntroButton.layer.shadowOffset = CGSize(width: 0, height: 2)
+        skipIntroButton.isHidden = true
+        skipIntroButton.addTarget(self, action: #selector(skipIntroTapped), for: .touchUpInside)
+
         view.addSubview(titleLabel)
         view.addSubview(artistLabel)
         view.addSubview(sourceBadge)
+        view.addSubview(pitchLine)
         view.addSubview(scoreLabel)
+        view.addSubview(liveScoreLabel)
+        view.addSubview(liveBar)
         view.addSubview(lyricScroll)
         lyricScroll.addSubview(stackView)
         view.addSubview(card)
+        view.addSubview(skipIntroButton)
         view.addSubview(countdownOverlay)
 
         let cardViews: [UIView] = [
-            timeLabel, progressSlider, playButton, sourceSwitch, singButton,
+            timeLabel, fxButton, progressSlider, playButton, sourceSwitch, singButton,
             recStatusLabel, levelView,
             earbackLabel, earbackSwitch,
             earbackVolumeLabel, earbackVolumeSlider, earbackVolumeValue
@@ -217,8 +291,9 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         for v in cardViews { card.addSubview(v) }
         levelView.addSubview(levelFill)
 
-        let allViews: [UIView] = [titleLabel, artistLabel, sourceBadge, scoreLabel,
-                                  lyricScroll, stackView, card, countdownOverlay] + cardViews + [levelFill]
+        let allViews: [UIView] = [titleLabel, artistLabel, sourceBadge, pitchLine, scoreLabel,
+                                  liveScoreLabel, liveBar, lyricScroll, stackView, card,
+                                  skipIntroButton, countdownOverlay] + cardViews + [levelFill]
         for v in allViews { v.translatesAutoresizingMaskIntoConstraints = false }
 
         let safe = view.safeAreaLayoutGuide
@@ -234,11 +309,25 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             sourceBadge.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 3),
             sourceBadge.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            scoreLabel.topAnchor.constraint(equalTo: sourceBadge.bottomAnchor, constant: 3),
+            pitchLine.topAnchor.constraint(equalTo: sourceBadge.bottomAnchor, constant: 4),
+            pitchLine.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            pitchLine.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            pitchLine.heightAnchor.constraint(equalToConstant: 54),
+
+            scoreLabel.topAnchor.constraint(equalTo: pitchLine.bottomAnchor, constant: 2),
             scoreLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             scoreLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
 
-            lyricScroll.topAnchor.constraint(equalTo: scoreLabel.bottomAnchor, constant: 2),
+            liveScoreLabel.topAnchor.constraint(equalTo: scoreLabel.bottomAnchor, constant: 1),
+            liveScoreLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            liveScoreLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+
+            liveBar.topAnchor.constraint(equalTo: liveScoreLabel.bottomAnchor, constant: 1),
+            liveBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            liveBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            liveBar.heightAnchor.constraint(equalToConstant: 4),
+
+            lyricScroll.topAnchor.constraint(equalTo: liveBar.bottomAnchor, constant: 4),
             lyricScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             lyricScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             lyricScroll.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -6),
@@ -255,7 +344,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
             timeLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
             timeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            timeLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+            timeLabel.trailingAnchor.constraint(equalTo: fxButton.leadingAnchor, constant: -6),
+
+            fxButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            fxButton.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
 
             progressSlider.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 2),
             progressSlider.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
@@ -302,13 +394,19 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             countdownOverlay.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             countdownOverlay.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             countdownOverlay.widthAnchor.constraint(equalToConstant: 140),
-            countdownOverlay.heightAnchor.constraint(equalToConstant: 140)
+            countdownOverlay.heightAnchor.constraint(equalToConstant: 140),
+
+            skipIntroButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            skipIntroButton.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -10)
         ])
         levelWidth = levelFill.widthAnchor.constraint(equalTo: levelView.widthAnchor, multiplier: 0)
         levelWidth?.isActive = true
 
         if !EarbackPrefs.enabled { earbackSwitch.isOn = false }
         engine.recorder = recorder
+        engine.pitchTracker = pitchTracker
+        wetOverride = FXPresetStore.wetOverride
+        engine.fx.apply(preset: FXPresetStore.selected, wetOverride: wetOverride)
     }
 
     private func setPlayIcon(_ name: String) {
@@ -325,72 +423,106 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func loadSong(preferAccompaniment prefer: Bool) {
         preferAccompaniment = prefer
-        setPlaceholder("正在获取歌曲…")
-        api.play(song: song, preferAccompaniment: prefer) { [weak self] result in
+        loadToken += 1
+        let token = loadToken
+        let kindLabel = prefer ? "伴奏" : "原唱"
+        setPlaceholder("正在准备\(kindLabel)…")
+        timeLabel.text = "正在获取歌曲…"
+
+        media.prepare(song: song, preferAcc: prefer, progress: { [weak self] label, p in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, token == self.loadToken else { return }
+                self.timeLabel.text = String(format: "正在下载%@ %.0f%%", label, p * 100)
+            }
+        }) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self, token == self.loadToken else { return }
                 switch result {
                 case .failure(let err):
                     self.setPlaceholder("加载失败：\(err.localizedDescription)")
-                case .success(let info):
-                    self.handle(info)
+                    self.timeLabel.text = "加载失败"
+                case .success(let ps):
+                    self.apply(ps, preferAcc: prefer)
                 }
             }
         }
     }
 
-    private func handle(_ info: PlayResult) {
-        currentInfo = info
-        if !info.title.isEmpty { titleLabel.text = info.title }
-        // #11 副标题修正：只显示歌手，不再把音源名（咪咕等）当副标题
-        artistLabel.text = info.artist.isEmpty ? song.artist : info.artist
+    /// 本地缓存就绪：显示来源标识 + 歌词，播放本地文件（不再每次联网下载）
+    private func apply(_ ps: PreparedSong, preferAcc: Bool) {
+        currentSources = ps.sources
+        currentLyricRaw = ps.sources.lyric
+        if !ps.sources.title.isEmpty { titleLabel.text = ps.sources.title }
+        artistLabel.text = ps.sources.artist.isEmpty ? song.artist : ps.sources.artist
 
-        sourceBadge.isHidden = false
-        if info.isAccompaniment {
-            sourceBadge.text = " 伴奏·伴唱版 "
-            sourceSwitch.selectedSegmentIndex = 0
-        } else {
-            sourceBadge.text = " 原唱 "
-            sourceSwitch.selectedSegmentIndex = 1
-        }
-
-        let parsed = LRC.parse(info.lyric)
+        let parsed = LRC.parse(ps.sources.lyric)
         if parsed.isEmpty {
-            setPlaceholder("纯伴奏 · 暂无歌词\n点任意位置可拖动进度")
+            setPlaceholder("暂无歌词\n点任意位置可拖动进度")
         } else {
             setLyrics(parsed)
         }
 
-        guard let url = URL(string: info.url) else {
-            timeLabel.text = "播放地址无效"
+        sourceBadge.isHidden = false
+        let wantsAcc = preferAcc
+        var local: URL?
+        if wantsAcc {
+            if let a = ps.accLocal {
+                local = a
+                currentPlayedAcc = true
+                sourceBadge.text = " 伴奏 · \(ps.sources.accSource ?? "伴唱版") "
+                sourceSwitch.selectedSegmentIndex = 0
+            } else {
+                // 曲库里没有真实伴奏：明确告知，绝不拿「KTV版伴奏」假条目或原唱冒充伴奏
+                local = ps.origLocal
+                currentPlayedAcc = false
+                preferAccompaniment = false
+                sourceBadge.text = " 原唱 · 暂无伴奏 "
+                sourceSwitch.selectedSegmentIndex = 1
+                showShortToast("这首歌暂无真伴奏，先播放原唱")
+            }
+        } else {
+            local = ps.origLocal ?? ps.accLocal
+            currentPlayedAcc = false
+            sourceBadge.text = " 原唱 "
+            sourceSwitch.selectedSegmentIndex = 1
+        }
+
+        guard let url = local else {
+            timeLabel.text = "音频尚未就绪，请重试"
             return
         }
-        timeLabel.text = "正在加载音频…"
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            DispatchQueue.main.async {
+        // 阶段六：从原唱本地文件提取目标旋律（本机 YIN，落盘缓存），供音高线 + 音准打分
+        if let orig = ps.origLocal {
+            let melKey = song.id.isEmpty ? song.title : song.id
+            MelodyStore.ensure(origURL: orig, key: melKey) { [weak self] m in
                 guard let self = self else { return }
-                guard let data = data, !data.isEmpty else {
-                    self.timeLabel.text = "音频下载失败"
-                    return
-                }
-                do {
-                    let p = try AVAudioPlayer(data: data)
-                    p.delegate = self
-                    p.prepareToPlay()
-                    p.volume = 1.0
-                    self.player = p
-                    self.didFinish = false
-                    self.progressSlider.minimumValue = 0
-                    self.progressSlider.maximumValue = Float(max(p.duration, 0.1))
-                    self.startEarbackIfNeeded()
-                    p.play()
-                    self.setPlayIcon("pause.fill")
-                    self.startTimer()
-                } catch {
-                    self.timeLabel.text = "音频播放失败"
-                }
+                self.melody = m
+                self.pitchLine.melody = m
             }
-        }.resume()
+        }
+        playLocal(url)
+    }
+
+    private func playLocal(_ url: URL) {
+        player?.stop()
+        do {
+            let p = try AVAudioPlayer(contentsOf: url)
+            p.delegate = self
+            p.prepareToPlay()
+            p.volume = MixPrefs.accVol
+            player = p
+            didFinish = false
+            progressSlider.minimumValue = 0
+            progressSlider.maximumValue = Float(max(p.duration, 0.1))
+            startEarbackIfNeeded()
+            p.play()
+            setPlayIcon("pause.fill")
+            startTimer()
+            timeLabel.text = timeText(0, p.duration)
+            updateLyrics(at: 0, force: true)
+        } catch {
+            timeLabel.text = "音频播放失败，请重试"
+        }
     }
 
     private func clearStack() {
@@ -457,17 +589,17 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     @objc private func sourceChanged() {
         let wantAcc = sourceSwitch.selectedSegmentIndex == 0
         guard wantAcc != preferAccompaniment else { return }
-        if recState == .recording { finishRecording(save: true) }
+        if recState != .idle { finishRecording(save: recState == .recording) }
         stopAll()
         loadSong(preferAccompaniment: wantAcc)
     }
 
-    // MARK: - 录音状态机
+    // MARK: - 录音状态机（前奏准备提示 + 跳过前奏 + 倒数开唱）
 
     @objc private func singTapped() {
         switch recState {
-        case .idle: startCountdown()
-        case .countdown: break
+        case .idle: armRecording()
+        case .preroll: cancelArmed()
         case .recording: finishRecording(save: true)
         }
     }
@@ -497,106 +629,283 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         present(alert, animated: true)
     }
 
-    private func startCountdown() {
-        checkMicPermissionThen { [weak self] in
-            guard let self = self else { return }
-            self.recState = .countdown
-            self.countdownLeft = 3
-            self.countdownOverlay.isHidden = false
-            self.countdownOverlay.text = "3"
-            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-            self.countdownTimer?.invalidate()
-            self.countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                self?.countdownTick()
-            }
-        }
-    }
-
-    @objc private func countdownTick() {
-        countdownLeft -= 1
-        if countdownLeft > 0 {
-            countdownOverlay.text = "\(countdownLeft)"
-            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        } else {
-            countdownTimer?.invalidate()
-            countdownTimer = nil
-            countdownOverlay.text = "开唱!"
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                self?.countdownOverlay.isHidden = true
-                self?.beginRecording()
-            }
-        }
-    }
-
-    private func beginRecording() {
-        guard let p = player else { return }
-        p.currentTime = 0
-        didFinish = false
-        if !p.isPlaying { p.play(); setPlayIcon("pause.fill") }
-        startTimer()
-
-        currentTakeId = "\(Int(Date().timeIntervalSince1970))"
-        if let tid = currentTakeId { try? recorder.start(takeId: tid) }
-        scorer.reset()
-        updateLyrics(at: 0, force: true)
-        scorer.beginLine()
-
-        recState = .recording
+    private func setSingButton(title: String, color: UIColor) {
         var cfg = UIButton.Configuration.filled()
-        cfg.title = "停止并保存"
-        cfg.image = UIImage(systemName: "stop.circle.fill",
+        cfg.title = title
+        let iconName = (title == "停止并保存") ? "stop.circle.fill" : "mic.circle.fill"
+        cfg.image = UIImage(systemName: iconName,
                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
         cfg.imagePadding = 6
         cfg.cornerStyle = .capsule
-        cfg.baseBackgroundColor = .systemGray
+        cfg.baseBackgroundColor = color
         cfg.baseForegroundColor = .white
         cfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 18)
         singButton.configuration = cfg
+    }
+
+    /// 是否插了耳机/蓝牙音频（外放模式下耳返容易啸叫，开唱前提示）
+    private func headphonesPlugged() -> Bool {
+        let outs = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType }
+        let ok: [AVAudioSession.Port] = [.headphones, .usbAudio, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .airPlay]
+        return outs.contains { ok.contains($0) }
+    }
+
+    /// 点「开始唱」：先检查麦克风权限与耳机，再从头发前奏；到第一句前 3 秒自动倒数并开始录人声
+    private func armRecording() {
+        checkMicPermissionThen { [weak self] in
+            guard let self = self, self.player != nil else { return }
+            if !self.headphonesPlugged() {
+                let a = UIAlertController(
+                    title: "建议戴有线耳机",
+                    message: "耳返会把你自己的声音实时放回耳朵。外放容易啸叫，也听不清实时音高与音准，请插上有线耳机再唱。",
+                    preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "继续唱", style: .default) { _ in self.startArmFlow() })
+                a.addAction(UIAlertAction(title: "取消", style: .cancel))
+                self.present(a, animated: true)
+                return
+            }
+            self.startArmFlow()
+        }
+    }
+
+    private func startArmFlow() {
+        guard let p = self.player else { return }
+        recState = .preroll
+        recorderStarted = false
+        recStartOffset = 0
+        currentTakeId = "\(Int(Date().timeIntervalSince1970))"
+        firstLineTime = lines.first?.time ?? 0
+        scorer.reset()
+        progressSlider.isEnabled = false
+        playButton.isEnabled = false
+        playButton.alpha = 0.35
+        didFinish = false
+        // 阶段六：启动实时音高跟踪 + 音高线，应用当前返听预设
+        wetOverride = FXPresetStore.wetOverride
+        engine.fx.apply(preset: FXPresetStore.selected, wetOverride: wetOverride)
+        pitchTracker.start()
+        pitchLine.isRecording = true
+        pitchLine.startFresh()
+        pitchLine.melody = melody
+        liveAccum = 0
+        liveCount = 0
+        liveBar.progress = 0
+        liveScoreLabel.text = "实时音准 — · 准备中"
+        p.currentTime = 0
+        if !p.isPlaying { p.play() }
+        setPlayIcon("pause.fill")
+        startTimer()
+        setSingButton(title: "取消", color: .systemGray)
+        recStatusLabel.textColor = .systemOrange
+        recStatusLabel.text = "准备中…"
+        countdownOverlay.isHidden = false
+        updateLyrics(at: 0, force: true)
+        updateSkipButton(at: 0)
+        prerollTick(at: 0)
+    }
+
+    /// 前奏/倒数阶段每帧刷新（t = 当前歌曲时间）
+    private func prerollTick(at t: TimeInterval) {
+        let lead = max(0, firstLineTime)
+        let recAt = max(0, lead - 3.0)
+
+        if !recorderStarted && t >= recAt - 0.03 {
+            startRecorderNow(at: t)
+        }
+
+        if recorderStarted {
+            let remain = lead - t
+            countdownOverlay.isHidden = false
+            if remain > 0.03 {
+                let n = max(1, min(3, Int(ceil(remain))))
+                let txt = "\(n)"
+                if countdownOverlay.text != txt {
+                    countdownOverlay.font = .systemFont(ofSize: 84, weight: .heavy)
+                    countdownOverlay.text = txt
+                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                }
+                recStatusLabel.textColor = .systemOrange
+                recStatusLabel.text = "准备开唱…\(n) 秒后第一句"
+            } else {
+                // 第一句时间到：进入正式录音并显示「开唱!」
+                recState = .recording
+                countdownOverlay.font = .systemFont(ofSize: 46, weight: .heavy)
+                countdownOverlay.text = "开唱!"
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                recStatusLabel.textColor = .systemRed
+                recStatusLabel.text = "● 正在录制"
+                setSingButton(title: "停止并保存", color: .systemRed)
+                skipIntroButton.isHidden = true
+                scorer.beginLine()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                    guard let self = self, self.recState == .recording else { return }
+                    self.countdownOverlay.isHidden = true
+                }
+            }
+        } else {
+            // 还在前奏：明确告诉用户在等前奏，并且可以一次跳到第一句前 3 秒
+            countdownOverlay.isHidden = false
+            countdownOverlay.font = .systemFont(ofSize: 28, weight: .bold)
+            countdownOverlay.text = "前奏中"
+            let sec = max(0, Int(ceil(recAt - t)))
+            recStatusLabel.textColor = .systemOrange
+            recStatusLabel.text = "准备开唱 · 前奏还有 \(sec) 秒（可点「跳过前奏」）"
+        }
+    }
+
+    private func startRecorderNow(at songTime: TimeInterval) {
+        guard let tid = currentTakeId else { return }
+        do {
+            try recorder.start(takeId: tid)
+            recStartOffset = max(0, songTime)
+            recorderStarted = true
+        } catch {
+            recorderStarted = false
+            recStatusLabel.text = "录音启动失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// 全程可用的「跳过前奏」：直接跳到第一句前 3 秒；录唱中点击则立即开始倒数
+    @objc private func skipIntroTapped() {
+        guard let p = player, let first = lines.first?.time, first > 3.2 else { return }
+        let target = max(0, first - 3.0)
+        if recState == .idle {
+            didFinish = false
+            p.currentTime = target
+            progressSlider.value = Float(target)
+            if !p.isPlaying { p.play(); setPlayIcon("pause.fill"); startTimer() }
+            updateLyrics(at: target, force: true)
+            updateSkipButton(at: target)
+            recStatusLabel.textColor = .secondaryLabel
+            recStatusLabel.text = "已跳到第一句前 3 秒"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self = self, self.recState == .idle else { return }
+                if self.recStatusLabel.text == "已跳到第一句前 3 秒" { self.recStatusLabel.text = "" }
+            }
+        } else if recState == .preroll && !recorderStarted {
+            p.currentTime = target
+        }
+    }
+
+    private func updateSkipButton(at t: TimeInterval) {
+        guard let first = lines.first?.time, first > 3.2 else {
+            skipIntroButton.isHidden = true
+            return
+        }
+        let recAt = max(0, first - 3.0)
+        let canShow = (recState == .idle || (recState == .preroll && !recorderStarted)) && t < recAt - 0.15
+        skipIntroButton.isHidden = !canShow
+    }
+
+    /// 前奏/倒数中点击「取消」：不保存，清理临时录音
+    private func cancelArmed() {
+        countdownOverlay.isHidden = true
+        skipIntroButton.isHidden = true
+        pitchTracker.stop()
+        pitchLine.isRecording = false
+        liveScoreLabel.text = "实时音准 — · 开始唱后显示"
+        liveBar.progress = 0
+        if recorderStarted {
+            _ = recorder.stop()
+            recorderStarted = false
+        }
+        if let tid = currentTakeId { RecordingStore.remove(takeId: tid) }
+        currentTakeId = nil
+        recState = .idle
+        progressSlider.isEnabled = true
+        playButton.isEnabled = true
+        playButton.alpha = 1
+        // 取消后停在开头，避免伴奏继续放
+        if let p = player {
+            p.pause()
+            p.currentTime = 0
+            progressSlider.value = 0
+            timeLabel.text = timeText(0, p.duration)
+            setPlayIcon("play.fill")
+            updateLyrics(at: 0, force: true)
+        }
+        recStatusLabel.textColor = .systemRed
+        recStatusLabel.text = "已取消演唱"
+        levelWidth?.isActive = false
+        levelWidth = levelFill.widthAnchor.constraint(equalTo: levelView.widthAnchor, multiplier: 0)
+        levelWidth?.isActive = true
+        setSingButton(title: "开始唱", color: .systemRed)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self = self, self.recState == .idle, self.recStatusLabel.text == "已取消演唱" else { return }
+            self.recStatusLabel.text = ""
+        }
+        updateSkipButton(at: player?.currentTime ?? 0)
     }
 
     private func finishRecording(save: Bool) {
-        guard recState == .recording else { return }
-        let valid = recorder.stop()
+        guard recState != .idle else { return }
+        let wasRecording = recState == .recording
+        let hadData = recorderStarted ? recorder.stop() : false
+        let recDur = recorder.durationSec()
+        let totalDur = recStartOffset + recDur
+        let tid = currentTakeId
+
         recState = .idle
+        recorderStarted = false
+        pitchTracker.stop()
+        pitchLine.isRecording = false
+        liveScoreLabel.text = "实时音准 — · 已停唱"
+        countdownOverlay.isHidden = true
+        skipIntroButton.isHidden = true
+        progressSlider.isEnabled = true
+        playButton.isEnabled = true
+        playButton.alpha = 1
+        recStatusLabel.textColor = .systemRed
         recStatusLabel.text = ""
-        levelWidth?.constant = 0
+        levelWidth?.isActive = false
+        levelWidth = levelFill.widthAnchor.constraint(equalTo: levelView.widthAnchor, multiplier: 0)
+        levelWidth?.isActive = true
+        setSingButton(title: "再唱一遍", color: .systemRed)
 
-        var cfg = UIButton.Configuration.filled()
-        cfg.title = "再唱一遍"
-        cfg.image = UIImage(systemName: "mic.circle.fill",
-                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
-        cfg.imagePadding = 6
-        cfg.cornerStyle = .capsule
-        cfg.baseBackgroundColor = .systemRed
-        cfg.baseForegroundColor = .white
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 18)
-        singButton.configuration = cfg
-
-        if save && valid, let tid = currentTakeId {
+        if save && wasRecording && hadData && totalDur >= 3.0, let tid = tid {
+            // 跳过前奏时录音从第一句前 3 秒才开始，前面补静音保持与整首歌时间轴对齐
+            if recStartOffset > 0.05 {
+                RecordingStore.padLeadingSilence(takeId: tid, seconds: recStartOffset)
+            }
             let meta = TakeMeta(
                 takeId: tid,
                 songId: song.id,
                 title: song.title,
                 artist: song.artist,
                 startedAt: String(Int(Date().timeIntervalSince1970)),
-                durationSec: recorder.durationSec(),
+                durationSec: totalDur,
                 sampleRate: 48000,
-                isAccompaniment: currentInfo?.isAccompaniment ?? true,
+                isAccompaniment: currentPlayedAcc,
                 totalScore: scorer.average,
                 grade: scorer.grade,
-                lineScores: scorer.allScores)
+                lineScores: scorer.allScores,
+                lyricRaw: currentLyricRaw,
+                lineStarts: lines.map { $0.time },
+                reverb: Double(wetOverride ?? FXPresetStore.selected.wet),
+                fxPresetId: FXPresetStore.selected.id)
             RecordingStore.saveMeta(meta)
             RecentStore.last = song
             showResult(score: scorer.average, grade: scorer.grade)
-        } else if !valid {
-            showShortToast("录制时间太短，未保存")
+        } else {
+            if let tid = tid { RecordingStore.remove(takeId: tid) }
+            if save && wasRecording && hadData && totalDur < 3.0 {
+                showShortToast("录制时间太短，未保存")
+            } else if !save || !wasRecording {
+                recStatusLabel.text = "已取消演唱"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    if self?.recState == .idle { self?.recStatusLabel.text = "" }
+                }
+            } else {
+                showShortToast("没有录到声音，未保存")
+            }
         }
+        currentTakeId = nil
     }
 
     private func showResult(score: Int, grade: String) {
         let alert = UIAlertController(
             title: "演唱完成 · \(grade)",
-            message: "本次得分 \(score) 分\n录音已保存到「已录」，可试听或分享。",
+            message: "本次得分 \(score) 分\n录音已保存到「已录」：点进去可逐句重唱、调混响、导出 MP3 128K / WAV 无损（都带 LRC 歌词 + 封面）分享。",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "知道啦", style: .default))
         present(alert, animated: true)
@@ -618,6 +927,8 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
                 try engine.start(speaker: false)
                 engine.passthrough = true
                 engine.volume = earbackVolumeSlider.value
+                engine.fxEnabled = true
+                engine.fx.apply(preset: FXPresetStore.selected, wetOverride: wetOverride)
             } catch {
                 earbackSwitch.setOn(false, animated: true)
             }
@@ -640,9 +951,42 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         earbackVolumeValue.text = String(format: "%.1f", v)
     }
 
+    /// 返听调音抽屉：16 款免费预设 + 混响湿度 + 耳返/伴奏音量，实时生效
+    @objc private func fxTapped() {
+        let vc = FaderDrawerViewController()
+        vc.onPreset = { [weak self] preset, wet in
+            guard let self = self else { return }
+            FXPresetStore.selectedId = preset.id
+            FXPresetStore.wetOverride = wet
+            self.wetOverride = wet
+            self.engine.fx.apply(preset: preset, wetOverride: wet)
+        }
+        vc.onWet = { [weak self] wet in
+            FXPresetStore.wetOverride = wet
+            self?.wetOverride = wet
+            self?.engine.fx.apply(preset: FXPresetStore.selected, wetOverride: wet)
+        }
+        vc.onEarVol = { [weak self] v in
+            EarbackPrefs.volume = v
+            self?.earbackVolumeSlider.value = v
+            self?.earbackVolumeValue.text = String(format: "%.1f", v)
+            self?.engine.volume = v
+        }
+        vc.onAccVol = { [weak self] v in
+            MixPrefs.accVol = v
+            self?.player?.volume = v
+        }
+        if let sheet = vc.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(vc, animated: true)
+    }
+
     // MARK: - 播放控制
 
     @objc private func togglePlay() {
+        guard recState == .idle else { return }
         guard let p = player else { return }
         if didFinish {
             didFinish = false
@@ -663,6 +1007,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     }
 
     @objc private func seekChanged() {
+        guard recState == .idle else { return }
         guard let p = player else { return }
         didFinish = false
         p.currentTime = TimeInterval(progressSlider.value)
@@ -670,6 +1015,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     }
 
     @objc private func lyricTapped(_ g: UITapGestureRecognizer) {
+        guard recState == .idle else { return }
         guard let p = player, let i = g.view?.tag, i >= 0, i < lines.count else { return }
         didFinish = false
         p.currentTime = lines[i].time
@@ -689,7 +1035,9 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             self.timeLabel.text = self.timeText(d, d)
             self.updateLyrics(at: d + 100, force: true)
             self.setPlayIcon("arrow.counterclockwise")
-            if self.recState == .recording { self.finishRecording(save: true) }
+            self.skipIntroButton.isHidden = true
+            self.countdownOverlay.isHidden = true
+            if self.recState != .idle { self.finishRecording(save: self.recState == .recording) }
         }
     }
 
@@ -708,8 +1056,19 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         if !progressSlider.isTracking { progressSlider.value = Float(t) }
         timeLabel.text = timeText(t, p.duration)
         updateLyrics(at: t)
+        updateSkipButton(at: t)
 
-        if recState == .recording {
+        // 阶段六：实时音高线推进（播放头 = 歌曲当前时间）
+        let latest = pitchTracker.latest()
+        if recState != .idle {
+            pitchLine.appendUser(t: t, midi: latest.midi)
+        }
+        pitchLine.update(time: t)
+
+        switch recState {
+        case .preroll:
+            prerollTick(at: t)
+        case .recording:
             let level = recorder.currentLevel()
             recorder.resetPeak()
             levelWidth?.isActive = false
@@ -718,6 +1077,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             let sec = Int(recorder.durationSec())
             recStatusLabel.text = String(format: "● 正在录制 %02d:%02d", sec / 60, sec % 60)
             scorer.sample(level)
+            scorer.samplePitch(t: t, midi: latest.midi)
+            refreshLiveScore(at: t, midi: latest.midi)
+        case .idle:
+            break
         }
     }
 
@@ -729,11 +1092,21 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func stopAll() {
         timer?.invalidate()
-        countdownTimer?.invalidate()
         timer = nil
-        countdownTimer = nil
-        if recState == .recording { recorder.stop() }
+        if recState != .idle, let tid = currentTakeId {
+            if recorderStarted { _ = recorder.stop() }
+            RecordingStore.remove(takeId: tid)
+        }
         recState = .idle
+        recorderStarted = false
+        currentTakeId = nil
+        pitchTracker.stop()
+        pitchLine.isRecording = false
+        countdownOverlay.isHidden = true
+        skipIntroButton.isHidden = true
+        progressSlider.isEnabled = true
+        playButton.isEnabled = true
+        playButton.alpha = 1
         player?.stop()
         player = nil
         engine.recorder = nil
@@ -762,7 +1135,12 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             lastFilled = -1
             refreshStyle()
             if idx >= 0 { scrollToActive() }
-            if recState == .recording { scorer.beginLine() }
+            if recState == .recording {
+                scorer.beginLine()
+                primeScorerRef(idx)
+                liveAccum = 0
+                liveCount = 0
+            }
         }
         guard idx >= 0 else { return }
         let line = lines[idx]
@@ -773,6 +1151,53 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         if filled != lastFilled || force {
             lastFilled = filled
             labels[idx].attributedText = karaokeText(line.text, filled: filled)
+        }
+    }
+
+    /// 给当前句设置参考旋律（供本句音准打分）
+    private func primeScorerRef(_ idx: Int) {
+        guard idx >= 0, idx < lines.count else { return }
+        let start = lines[idx].time
+        let end: Double = idx + 1 < lines.count ? lines[idx + 1].time : start + 4.0
+        if let ref = MelodyStore.lineRef(melody: melody, lineStart: start, lineEnd: end) {
+            scorer.setReference(frames: ref.frames, start: ref.start, hop: ref.hop)
+        } else {
+            scorer.setReference(frames: [], start: 0, hop: 0)
+        }
+    }
+
+    /// 实时音准：当前时刻用户音高 vs 参考旋律（八度折叠），0~1；无参考/未检测到返回 nil
+    private func livePitchScore(at t: Double, midi: Float) -> Float? {
+        guard midi > 40, midi < 100, let mel = melody, mel.hopMs > 0, !mel.frames.isEmpty else { return nil }
+        let hop = Double(mel.hopMs) / 1000.0
+        let idx = Int((t / hop).rounded())
+        guard idx >= 0, idx < mel.frames.count else { return nil }
+        let r = mel.frames[idx]
+        guard r > 0 else { return nil }
+        var u = midi
+        while u - r > 6 { u -= 12 }
+        while r - u > 6 { u += 12 }
+        let d = abs(u - r)
+        if d <= 0.5 { return 1.0 }
+        if d <= 1.0 { return 0.72 }
+        if d <= 2.0 { return 0.35 }
+        return 0.0
+    }
+
+    private func refreshLiveScore(at t: Double, midi: Float) {
+        guard recState == .recording else { return }
+        if let s = livePitchScore(at: t, midi: midi) {
+            liveAccum += s
+            liveCount += 1
+        }
+        let pct = liveCount > 0 ? Int((liveAccum / Float(liveCount)) * 100) : -1
+        if pct >= 0 {
+            liveScoreLabel.text = "当前句实时音准 \(pct)% · 句末结算进总分"
+            liveBar.setProgress(Float(pct) / 100.0, animated: false)
+        } else if melody == nil {
+            liveScoreLabel.text = "实时音准 — · 正在提取原唱旋律…"
+        } else {
+            liveScoreLabel.text = "实时音准 — · 对着灰条唱"
         }
     }
 
@@ -807,14 +1232,20 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         return attr
     }
 
-    private func scrollToActive() {
+    /// 当前唱到的那一句始终滚到歌词屏正中间（label 在行 stack 里，必须 convert 到 stackView 坐标）
+    private func scrollToActive(animated: Bool = true) {
         guard activeIndex >= 0, activeIndex < labels.count else { return }
+        guard lyricScroll.bounds.height > 10 else { return }
         view.layoutIfNeeded()
+        lyricScroll.layoutIfNeeded()
         let label = labels[activeIndex]
-        let centerY = stackView.frame.minY + label.frame.midY
-        var target = centerY - lyricScroll.bounds.height * 0.42
+        let inStack = label.convert(CGPoint(x: label.bounds.midX, y: label.bounds.midY), to: stackView)
+        let contentY = stackView.frame.minY + inStack.y
+        let target = contentY - lyricScroll.bounds.height / 2
         let maxY = max(0, lyricScroll.contentSize.height - lyricScroll.bounds.height)
-        target = max(0, min(maxY, target))
-        lyricScroll.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+        let clamped = max(0, min(maxY, target))
+        if abs(lyricScroll.contentOffset.y - clamped) > 0.5 {
+            lyricScroll.setContentOffset(CGPoint(x: 0, y: clamped), animated: animated)
+        }
     }
 }
