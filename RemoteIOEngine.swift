@@ -34,6 +34,12 @@ final class RemoteIOEngine {
     var passthrough = true   // true =  mic 直通耳返；测量时自动关掉避免啸叫
     var volume: Float = 1.0  // 耳返增益（0~3，软限幅防爆音）
 
+    /// 实时人声效果链：预分配到 FixedBuffer，音频线程逐样本处理（无锁无分配）
+    let fx = VocalFXProcessor()
+    var fxEnabled = true
+    /// 实时音高跟踪（主线程 start/stop，回调里只做降采样拷贝）
+    var pitchTracker: PitchTracker?
+
     /// 录音出口：由演唱页注入。音频回调里只把原始麦克风样本拷进去（不乘耳返音量）。
     var recorder: VocalRecorder?
 
@@ -141,9 +147,7 @@ final class RemoteIOEngine {
     // MARK: - 渲染回调
 
     private let renderCallback: AURenderCallback = { refCon, flags, ts, bus, frames, ioData in
-        // Xcode 27 / iOS 27 SDK: refCon 是非 Optional 的 UnsafeMutableRawPointer，
-        // 不能再写 `guard let refCon = refCon`（会报 conditional binding 错误）。
-        // 直接解引用；ioData 交给 handle(...) 按 Optional 处理，兼容不同 SDK 的签名。
+        guard let ioData = ioData else { return noErr }
         let e: RemoteIOEngine = Unmanaged<RemoteIOEngine>.fromOpaque(refCon).takeUnretainedValue()
         guard let unit = e.ioUnit else { return noErr }
         let n = Int(frames)
@@ -183,15 +187,31 @@ final class RemoteIOEngine {
             return
         }
 
-        // 产品路径：mic -> 效果插入点 -> 耳返输出
-        // 增益上限提到 3×，用 tanh 软限幅替代硬钳位，避免削顶失真
-        for i in 0..<frames {
-            let raw = inputSamples[i] * volume
-            let v = passthrough ? softClip(raw) : 0
-            for b in outBufs {
-                if let p = b.mData?.assumingMemoryBound(to: Float.self) { p[i] = v }
+        // 产品路径：mic -> 实时 FX 链（VocalFXProcessor）-> 耳返增益 -> tanh 软限幅 -> 耳机输出
+        inputSamples.withUnsafeBufferPointer { inBuf in
+            guard let inP = inBuf.baseAddress,
+                  let outP = outBufs[0].mData?.assumingMemoryBound(to: Float.self) else { return }
+            if fxEnabled {
+                fx.process(src: inP, dst: outP, count: frames)
+            } else {
+                for i in 0..<frames { outP[i] = inP[i] }
+            }
+            let vol = volume
+            let pass = passthrough
+            for i in 0..<frames {
+                outP[i] = pass ? softClip(outP[i] * vol) : 0
+            }
+            // 多 buffer 兜底（单声道只有一路，但按布局完整拷贝）
+            if outBufs.count > 1 {
+                for b in 1..<outBufs.count {
+                    if let p = outBufs[b].mData?.assumingMemoryBound(to: Float.self) {
+                        for i in 0..<frames { p[i] = outP[i] }
+                    }
+                }
             }
         }
+        // 实时音高跟踪：喂原始麦克风样本（FX 前），不影响耳返输出
+        pitchTracker?.feed(inputSamples, count: frames)
         // 录音：把原始麦克风样本（未乘耳返增益）拷给录音器；回调里只 memcpy
         if let rec = recorder, rec.isRecording {
             rec.write(inputSamples, count: frames)
