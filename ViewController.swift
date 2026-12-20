@@ -48,8 +48,10 @@ final class ViewController: UITabBarController {
             return nav
         }
 
-        // 后台拉一次伴奏索引，进点歌页即可按“有伴奏”筛选
-        MusicAPI().loadAccIndex()
+        // 启动：旧服务器配置迁移 → 读盘上的伴奏索引 → 后台刷新全量索引
+        ServerConfig.migrateIfNeeded()
+        AccIndex.loadFromDisk()
+        MusicAPI.shared.loadAccIndex()
     }
 
     /// 从“发现”页的「快速 K 歌」跳到点歌页并直接弹出键盘
