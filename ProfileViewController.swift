@@ -9,7 +9,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
     private var lastSong: Song?
 
-    private enum Section: Int, CaseIterable { case earback, recent, server, about }
+    private enum Section: Int, CaseIterable { case earback, recent, server, cache, about }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -58,6 +58,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         case .earback: return 2
         case .recent: return 1
         case .server: return 1
+        case .cache: return 2
         case .about: return 2
         }
     }
@@ -67,6 +68,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         case .earback: return "耳返"
         case .recent: return "最近开唱"
         case .server: return "音乐服务"
+        case .cache: return "歌曲缓存"
         case .about: return "关于"
         }
     }
@@ -77,6 +79,8 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             return "演唱时也能随时调整耳返开关和音量，改动会自动记住，下次开唱沿用。"
         case .server:
             return "歌曲搜索、伴奏、播放地址与歌词都来自自建音乐服务；地址或口令变了再改这里。"
+        case .cache:
+            return "点开一首歌时会同时把伴奏和原唱下载到本机，重复点开秒开；上限 2GB，超出自动清理最久没听的。"
         default:
             return nil
         }
@@ -128,6 +132,24 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
 
+        case .cache:
+            let st = MediaStore.shared.stats()
+            let mb = Double(st.bytes) / 1024 / 1024
+            if indexPath.row == 0 {
+                content.image = UIImage(systemName: "internaldrive")
+                content.imageProperties.tintColor = Theme.accent
+                content.text = "已缓存 \(st.count) 首"
+                content.secondaryText = String(format: "已用 %.1f MB / 上限 2048 MB", mb)
+                cell.selectionStyle = .none
+            } else {
+                content.image = UIImage(systemName: "trash")
+                content.imageProperties.tintColor = .systemRed
+                content.text = "清除歌曲缓存"
+                content.secondaryText = st.count == 0 ? "暂无缓存" : "释放 \(String(format: "%.1f", mb)) MB（不影响已录歌曲）"
+                cell.selectionStyle = st.count == 0 ? .none : .default
+                content.textProperties.color = st.count == 0 ? .secondaryLabel : .systemRed
+            }
+
         case .about:
             if indexPath.row == 0 {
                 content.text = "版本"
@@ -152,6 +174,16 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             }
         case .server:
             showSettings()
+        case .cache:
+            if indexPath.row == 1, MediaStore.shared.stats().count > 0 {
+                let a = UIAlertController(title: "清除歌曲缓存？", message: "会删除已下载的伴奏/原唱缓存（约 \(MediaStore.shared.stats().count) 首），已录歌曲不受影响；之后点歌会重新下载。", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "取消", style: .cancel))
+                a.addAction(UIAlertAction(title: "清除", style: .destructive) { [weak self] _ in
+                    MediaStore.shared.clearAll()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.table.reloadData() }
+                })
+                present(a, animated: true)
+            }
         default:
             break
         }
