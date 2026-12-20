@@ -156,10 +156,11 @@ final class RemoteIOEngine {
         e.inputSamples.withUnsafeMutableBytes { raw in
             var abl = AudioBufferList()
             abl.mNumberBuffers = 1
-            let bufs = UnsafeMutableBufferPointer<AudioBuffer>(start: &abl.mBuffers, count: 1)
-            bufs[0].mNumberChannels = 1
-            bufs[0].mDataByteSize = UInt32(n) * 4
-            bufs[0].mData = raw.baseAddress
+            withUnsafeMutablePointer(to: &abl.mBuffers) { b in
+                b.pointee.mNumberChannels = 1
+                b.pointee.mDataByteSize = UInt32(n) * 4
+                b.pointee.mData = raw.baseAddress
+            }
             AudioUnitRender(unit, flags, ts, 1, frames, &abl)
         }
         e.handle(frames: n, ioData: ioData)
@@ -168,44 +169,45 @@ final class RemoteIOEngine {
 
     private func handle(frames: Int, ioData: UnsafeMutablePointer<AudioBufferList>?) {
         guard let ioData = ioData else { return }
-        let outBufs = UnsafeMutableBufferPointer<AudioBuffer>(
-            start: &ioData.pointee.mBuffers,
-            count: Int(ioData.pointee.mNumberBuffers))
-
-        if isMeasuring {
-            // 输出参考序列，同时把同一时间窗的输入存进 capture
-            for i in 0..<frames {
-                let idx = burstCursor + i
-                let v: Float = idx < burst.count ? burst[idx] : 0
-                for b in outBufs {
-                    if let p = b.mData?.assumingMemoryBound(to: Float.self) { p[i] = v }
+        let bufCount = Int(ioData.pointee.mNumberBuffers)
+        // Xcode 27 / Swift 6.2 临时指针限制：不能把 &ioData.pointee.mBuffers 直接存进 UnsafeMutableBufferPointer，
+        // 用 withUnsafeMutablePointer 包住整个作用域，bufs[i] 访问连续的多路输出 buffer。
+        withUnsafeMutablePointer(to: &ioData.pointee.mBuffers) { bufs in
+            if isMeasuring {
+                // 输出参考序列，同时把同一时间窗的输入存进 capture
+                for i in 0..<frames {
+                    let idx = burstCursor + i
+                    let v: Float = idx < burst.count ? burst[idx] : 0
+                    for bi in 0..<bufCount {
+                        if let p = bufs[bi].mData?.assumingMemoryBound(to: Float.self) { p[i] = v }
+                    }
                 }
+                burstCursor += frames
+                capture.append(contentsOf: inputSamples[0..<frames])
+                if capture.count >= 19200 { finishMeasurement() }
+                return
             }
-            burstCursor += frames
-            capture.append(contentsOf: inputSamples[0..<frames])
-            if capture.count >= 19200 { finishMeasurement() }
-            return
-        }
 
-        // 产品路径：mic -> 实时 FX 链（VocalFXProcessor）-> 耳返增益 -> tanh 软限幅 -> 耳机输出
-        inputSamples.withUnsafeBufferPointer { inBuf in
-            guard let inP = inBuf.baseAddress,
-                  let outP = outBufs[0].mData?.assumingMemoryBound(to: Float.self) else { return }
-            if fxEnabled {
-                fx.process(src: inP, dst: outP, count: frames)
-            } else {
-                for i in 0..<frames { outP[i] = inP[i] }
-            }
-            let vol = volume
-            let pass = passthrough
-            for i in 0..<frames {
-                outP[i] = pass ? softClip(outP[i] * vol) : 0
-            }
-            // 多 buffer 兜底（单声道只有一路，但按布局完整拷贝）
-            if outBufs.count > 1 {
-                for b in 1..<outBufs.count {
-                    if let p = outBufs[b].mData?.assumingMemoryBound(to: Float.self) {
-                        for i in 0..<frames { p[i] = outP[i] }
+            // 产品路径：mic -> 实时 FX 链（VocalFXProcessor）-> 耳返增益 -> tanh 软限幅 -> 耳机输出
+            inputSamples.withUnsafeBufferPointer { inBuf in
+                guard let inP = inBuf.baseAddress,
+                      let outP = bufs[0].mData?.assumingMemoryBound(to: Float.self) else { return }
+                if fxEnabled {
+                    fx.process(src: inP, dst: outP, count: frames)
+                } else {
+                    for i in 0..<frames { outP[i] = inP[i] }
+                }
+                let vol = volume
+                let pass = passthrough
+                for i in 0..<frames {
+                    outP[i] = pass ? softClip(outP[i] * vol) : 0
+                }
+                // 多 buffer 兜底（单声道只有一路，但按布局完整拷贝）
+                if bufCount > 1 {
+                    for bi in 1..<bufCount {
+                        if let p = bufs[bi].mData?.assumingMemoryBound(to: Float.self) {
+                            for i in 0..<frames { p[i] = outP[i] }
+                        }
                     }
                 }
             }
