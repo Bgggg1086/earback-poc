@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+
+		C01000000000000000000000 /* VocalFX.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000000 /* VocalFX.swift */; };
+		C01000000000000000000001 /* PitchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000001 /* PitchEngine.swift */; };
+		C01000000000000000000002 /* KeyShifter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000002 /* KeyShifter.swift */; };
+		C01000000000000000000003 /* ExportKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000003 /* ExportKit.swift */; };
+		C01000000000000000000004 /* FaderDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000004 /* FaderDrawer.swift */; };
 		A01000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000001 /* AppDelegate.swift */; };
 		A01000000000000000000002 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000002 /* ViewController.swift */; };
 		A01000000000000000000003 /* RemoteIOEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000003 /* RemoteIOEngine.swift */; };
@@ -20,10 +26,39 @@
 		A0100000000000000000000D /* ScoreEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000E /* ScoreEngine.swift */; };
 		A0100000000000000000000E /* SelectedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0200000000000000000000F /* SelectedStore.swift */; };
 		A0100000000000000000000F /* LibraryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000010 /* LibraryViewController.swift */; };
+		A01000000000000000000010 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000011 /* MediaStore.swift */; };
+		A01000000000000000000011 /* AudioTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000012 /* AudioTools.swift */; };
+		A01000000000000000000012 /* TakeEditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000013 /* TakeEditorViewController.swift */; };
+		B01000000000000000000000 /* MP3Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000000 /* MP3Encoder.swift */; };
+		B01000000000000000000001 /* VbrTag.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000001 /* VbrTag.c */; };
+		B01000000000000000000002 /* bitstream.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000002 /* bitstream.c */; };
+		B01000000000000000000003 /* encoder.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000003 /* encoder.c */; };
+		B01000000000000000000004 /* fft.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000004 /* fft.c */; };
+		B01000000000000000000005 /* gain_analysis.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000005 /* gain_analysis.c */; };
+		B01000000000000000000006 /* id3tag.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000006 /* id3tag.c */; };
+		B01000000000000000000007 /* lame.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000007 /* lame.c */; };
+		B01000000000000000000008 /* newmdct.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000008 /* newmdct.c */; };
+		B01000000000000000000009 /* presets.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000009 /* presets.c */; };
+		B01000000000000000000010 /* psymodel.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000010 /* psymodel.c */; };
+		B01000000000000000000011 /* quantize.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000011 /* quantize.c */; };
+		B01000000000000000000012 /* quantize_pvt.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000012 /* quantize_pvt.c */; };
+		B01000000000000000000013 /* reservoir.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000013 /* reservoir.c */; };
+		B01000000000000000000014 /* set_get.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000014 /* set_get.c */; };
+		B01000000000000000000015 /* tables.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000015 /* tables.c */; };
+		B01000000000000000000016 /* takehiro.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000016 /* takehiro.c */; };
+		B01000000000000000000017 /* util.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000017 /* util.c */; };
+		B01000000000000000000018 /* vbrquantize.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000018 /* vbrquantize.c */; };
+		B01000000000000000000019 /* version.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000019 /* version.c */; };
 		A01000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000007 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+
+		C02000000000000000000000 /* VocalFX.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocalFX.swift; sourceTree = "<group>"; };
+		C02000000000000000000001 /* PitchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchEngine.swift; sourceTree = "<group>"; };
+		C02000000000000000000002 /* KeyShifter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyShifter.swift; sourceTree = "<group>"; };
+		C02000000000000000000003 /* ExportKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportKit.swift; sourceTree = "<group>"; };
+		C02000000000000000000004 /* FaderDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaderDrawer.swift; sourceTree = "<group>"; };
 		A02000000000000000000004 /* EarbackPOC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EarbackPOC.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A02000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A02000000000000000000002 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
@@ -38,6 +73,29 @@
 		A0200000000000000000000E /* ScoreEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreEngine.swift; sourceTree = "<group>"; };
 		A0200000000000000000000F /* SelectedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedStore.swift; sourceTree = "<group>"; };
 		A02000000000000000000010 /* LibraryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewController.swift; sourceTree = "<group>"; };
+		A02000000000000000000011 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
+		A02000000000000000000012 /* AudioTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTools.swift; sourceTree = "<group>"; };
+		A02000000000000000000013 /* TakeEditorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TakeEditorViewController.swift; sourceTree = "<group>"; };
+		B02000000000000000000000 /* MP3Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP3Encoder.swift; sourceTree = "<group>"; };
+		B02000000000000000000001 /* VbrTag.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/VbrTag.c"; sourceTree = "<group>"; };
+		B02000000000000000000002 /* bitstream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/bitstream.c"; sourceTree = "<group>"; };
+		B02000000000000000000003 /* encoder.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/encoder.c"; sourceTree = "<group>"; };
+		B02000000000000000000004 /* fft.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/fft.c"; sourceTree = "<group>"; };
+		B02000000000000000000005 /* gain_analysis.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/gain_analysis.c"; sourceTree = "<group>"; };
+		B02000000000000000000006 /* id3tag.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/id3tag.c"; sourceTree = "<group>"; };
+		B02000000000000000000007 /* lame.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/lame.c"; sourceTree = "<group>"; };
+		B02000000000000000000008 /* newmdct.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/newmdct.c"; sourceTree = "<group>"; };
+		B02000000000000000000009 /* presets.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/presets.c"; sourceTree = "<group>"; };
+		B02000000000000000000010 /* psymodel.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/psymodel.c"; sourceTree = "<group>"; };
+		B02000000000000000000011 /* quantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/quantize.c"; sourceTree = "<group>"; };
+		B02000000000000000000012 /* quantize_pvt.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/quantize_pvt.c"; sourceTree = "<group>"; };
+		B02000000000000000000013 /* reservoir.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/reservoir.c"; sourceTree = "<group>"; };
+		B02000000000000000000014 /* set_get.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/set_get.c"; sourceTree = "<group>"; };
+		B02000000000000000000015 /* tables.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/tables.c"; sourceTree = "<group>"; };
+		B02000000000000000000016 /* takehiro.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/takehiro.c"; sourceTree = "<group>"; };
+		B02000000000000000000017 /* util.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/util.c"; sourceTree = "<group>"; };
+		B02000000000000000000018 /* vbrquantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/vbrquantize.c"; sourceTree = "<group>"; };
+		B02000000000000000000019 /* version.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/version.c"; sourceTree = "<group>"; };
 		A02000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -76,6 +134,35 @@
 				A0200000000000000000000E /* ScoreEngine.swift */,
 				A0200000000000000000000F /* SelectedStore.swift */,
 				A02000000000000000000010 /* LibraryViewController.swift */,
+				A02000000000000000000011 /* MediaStore.swift */,
+				A02000000000000000000012 /* AudioTools.swift */,
+				A02000000000000000000013 /* TakeEditorViewController.swift */,
+				B02000000000000000000000 /* MP3Encoder.swift */,
+
+				C02000000000000000000000 /* VocalFX.swift */,
+				C02000000000000000000001 /* PitchEngine.swift */,
+				C02000000000000000000002 /* KeyShifter.swift */,
+				C02000000000000000000003 /* ExportKit.swift */,
+				C02000000000000000000004 /* FaderDrawer.swift */,
+				B02000000000000000000001 /* VbrTag.c */,
+				B02000000000000000000002 /* bitstream.c */,
+				B02000000000000000000003 /* encoder.c */,
+				B02000000000000000000004 /* fft.c */,
+				B02000000000000000000005 /* gain_analysis.c */,
+				B02000000000000000000006 /* id3tag.c */,
+				B02000000000000000000007 /* lame.c */,
+				B02000000000000000000008 /* newmdct.c */,
+				B02000000000000000000009 /* presets.c */,
+				B02000000000000000000010 /* psymodel.c */,
+				B02000000000000000000011 /* quantize.c */,
+				B02000000000000000000012 /* quantize_pvt.c */,
+				B02000000000000000000013 /* reservoir.c */,
+				B02000000000000000000014 /* set_get.c */,
+				B02000000000000000000015 /* tables.c */,
+				B02000000000000000000016 /* takehiro.c */,
+				B02000000000000000000017 /* util.c */,
+				B02000000000000000000018 /* vbrquantize.c */,
+				B02000000000000000000019 /* version.c */,
 				A02000000000000000000007 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -169,6 +256,35 @@
 				A0100000000000000000000D /* ScoreEngine.swift in Sources */,
 				A0100000000000000000000E /* SelectedStore.swift in Sources */,
 				A0100000000000000000000F /* LibraryViewController.swift in Sources */,
+				A01000000000000000000010 /* MediaStore.swift in Sources */,
+				A01000000000000000000011 /* AudioTools.swift in Sources */,
+				A01000000000000000000012 /* TakeEditorViewController.swift in Sources */,
+				B01000000000000000000000 /* MP3Encoder.swift in Sources */,
+
+				C01000000000000000000000 /* VocalFX.swift in Sources */,
+				C01000000000000000000001 /* PitchEngine.swift in Sources */,
+				C01000000000000000000002 /* KeyShifter.swift in Sources */,
+				C01000000000000000000003 /* ExportKit.swift in Sources */,
+				C01000000000000000000004 /* FaderDrawer.swift in Sources */,
+				B01000000000000000000001 /* VbrTag.c in Sources */,
+				B01000000000000000000002 /* bitstream.c in Sources */,
+				B01000000000000000000003 /* encoder.c in Sources */,
+				B01000000000000000000004 /* fft.c in Sources */,
+				B01000000000000000000005 /* gain_analysis.c in Sources */,
+				B01000000000000000000006 /* id3tag.c in Sources */,
+				B01000000000000000000007 /* lame.c in Sources */,
+				B01000000000000000000008 /* newmdct.c in Sources */,
+				B01000000000000000000009 /* presets.c in Sources */,
+				B01000000000000000000010 /* psymodel.c in Sources */,
+				B01000000000000000000011 /* quantize.c in Sources */,
+				B01000000000000000000012 /* quantize_pvt.c in Sources */,
+				B01000000000000000000013 /* reservoir.c in Sources */,
+				B01000000000000000000014 /* set_get.c in Sources */,
+				B01000000000000000000015 /* tables.c in Sources */,
+				B01000000000000000000016 /* takehiro.c in Sources */,
+				B01000000000000000000017 /* util.c in Sources */,
+				B01000000000000000000018 /* vbrquantize.c in Sources */,
+				B01000000000000000000019 /* version.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -300,6 +416,17 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				SWIFT_OBJC_BRIDGING_HEADER = "EarbackPOC-Bridging-Header.h";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/lame/include",
+					"$(SRCROOT)/lame",
+					"$(SRCROOT)/lame/libmp3lame",
+				);
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"HAVE_CONFIG_H=1",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.earback.poc;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -330,6 +457,17 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				SWIFT_OBJC_BRIDGING_HEADER = "EarbackPOC-Bridging-Header.h";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/lame/include",
+					"$(SRCROOT)/lame",
+					"$(SRCROOT)/lame/libmp3lame",
+				);
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"HAVE_CONFIG_H=1",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.earback.poc;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
