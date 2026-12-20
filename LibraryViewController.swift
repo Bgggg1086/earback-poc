@@ -122,8 +122,8 @@ private final class SelectedCell: UITableViewCell {
         root.alignment = .center
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         contentView.addSubview(root)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
@@ -155,9 +155,10 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
         view.backgroundColor = .systemGroupedBackground
         table.dataSource = self
         table.delegate = self
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "rec")
+        table.register(RecGroupCell.self, forCellReuseIdentifier: "rec")
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "recEmpty")
         table.backgroundColor = .systemGroupedBackground
-        table.rowHeight = 64
+        table.rowHeight = 68
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
@@ -184,21 +185,28 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "rec", for: indexPath)
         if groups.isEmpty {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "recEmpty", for: indexPath)
             cell.textLabel?.text = "还没有录音"
             cell.detailTextLabel?.text = "去演唱页点「开始唱」，唱完自动存到这里"
             cell.imageView?.image = UIImage(systemName: "mic.slash")
             cell.accessoryType = .none
+            cell.selectionStyle = .none
             return cell
         }
         let g = groups[indexPath.row]
-        cell.textLabel?.text = g.title
-        cell.detailTextLabel?.text = g.artist.isEmpty ? "已录 \(g.takes.count) 版" : "\(g.artist) · 已录 \(g.takes.count) 版"
-        cell.imageView?.image = UIImage(systemName: "music.mic")
-        cell.imageView?.tintColor = Theme.accent
-        cell.accessoryType = .disclosureIndicator
+        let cell = tableView.dequeueReusableCell(withIdentifier: "rec", for: indexPath) as! RecGroupCell
+        // 歌名后面带时间（最近一版录制时间）
+        cell.configure(title: g.title, timeText: RecordedSongsViewController.displayDate(g.takes.first?.startedAt ?? ""),
+                       artist: g.artist, count: g.takes.count)
         return cell
+    }
+
+    static func displayDate(_ s: String) -> String {
+        guard let t = Double(s) else { return s }
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: t))
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -210,7 +218,70 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
     }
 }
 
-// MARK: - 已录第二层：某歌的录音版本列表 + 回放
+// MARK: - 已录分组行（歌名 + 时间）
+
+private final class RecGroupCell: UITableViewCell {
+    private let titleLabel = UILabel()
+    private let timeLabel = UILabel()
+    private let subLabel = UILabel()
+    private let icon = UIImageView()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        accessoryType = .disclosureIndicator
+
+        icon.image = UIImage(systemName: "music.mic")
+        icon.tintColor = Theme.accent
+        icon.contentMode = .scaleAspectFit
+
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.numberOfLines = 1
+        titleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        timeLabel.textColor = .secondaryLabel
+        timeLabel.numberOfLines = 1
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        subLabel.font = .systemFont(ofSize: 12)
+        subLabel.textColor = .secondaryLabel
+        subLabel.numberOfLines = 1
+
+        let topRow = UIStackView(arrangedSubviews: [titleLabel, timeLabel])
+        topRow.axis = .horizontal
+        topRow.alignment = .firstBaseline
+        topRow.spacing = 8
+        let textStack = UIStackView(arrangedSubviews: [topRow, subLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 3
+
+        for v in [icon, textStack] {
+            contentView.addSubview(v)
+            v.translatesAutoresizingMaskIntoConstraints = false
+        }
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            icon.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24),
+            textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            textStack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            textStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(title: String, timeText: String, artist: String, count: Int) {
+        titleLabel.text = title
+        timeLabel.text = timeText
+        let who = artist.isEmpty ? "" : "\(artist) · "
+        subLabel.text = "\(who)已录 \(count) 版 · 点开逐句编辑"
+    }
+}
+
+// MARK: - 已录第二层：某歌的录音版本列表 → 点开逐句编辑
 final class TakeListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, AVAudioPlayerDelegate {
 
     private let titleText: String
@@ -256,17 +327,21 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
         let t = takes[indexPath.row]
         let date = displayDate(t.startedAt)
         let score = t.totalScore.map { "\($0)分" } ?? "未评分"
+        let mix = FileManager.default.fileExists(atPath: RecordingStore.mixURL(takeId: t.takeId).path) ? " · 已存MP3" : ""
         cell.textLabel?.text = "\(date) · \(Int(t.durationSec))秒"
-        cell.detailTextLabel?.text = "\(score) · \(t.isAccompaniment ? "伴唱版" : "清唱")"
-        cell.imageView?.image = UIImage(systemName: "play.circle")
+        cell.detailTextLabel?.text = "\(score) · \(t.isAccompaniment ? "伴唱版" : "清唱")\(mix) · 点开逐句编辑"
+        cell.imageView?.image = UIImage(systemName: "slider.horizontal.3")
         cell.imageView?.tintColor = Theme.accent
-        cell.accessoryType = .none
+        cell.accessoryType = .disclosureIndicator
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        play(take: takes[indexPath.row])
+        // 点某一版 → 进入逐句编辑页（不再直接播放）
+        let t = takes[indexPath.row]
+        let vc = TakeEditorViewController(meta: t)
+        navigationController?.pushViewController(vc, animated: true)
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
@@ -278,10 +353,26 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
             done(true)
         }
         let share = UIContextualAction(style: .normal, title: "分享") { [weak self] _, _, done in
-            let url = RecordingStore.vocalURL(takeId: t.takeId)
-            let av = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            self?.present(av, animated: true)
-            done(true)
+            // 分享固定为 MP3：无混音时后台即时生成，再弹分享面板
+            guard let self = self else { done(false); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let url = RecordingStore.ensureMP3(takeId: t.takeId)
+                DispatchQueue.main.async {
+                    guard let url = url, FileManager.default.fileExists(atPath: url.path) else {
+                        let a = UIAlertController(title: "MP3 生成失败",
+                                                  message: "请点进该版本，点「保存混音」后再分享",
+                                                  preferredStyle: .alert)
+                        a.addAction(UIAlertAction(title: "好", style: .default))
+                        self.present(a, animated: true)
+                        done(false)
+                        return
+                    }
+                    let av = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    av.popoverPresentationController?.sourceView = self.view
+                    self.present(av, animated: true)
+                    done(true)
+                }
+            }
         }
         return UISwipeActionsConfiguration(actions: [delete, share])
     }
