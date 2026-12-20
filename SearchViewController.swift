@@ -66,8 +66,8 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         table.contentInset.bottom = 24
         refreshEmptyHint()
 
-        // 伴奏索引：进点歌页时拉一次（有缓存则秒开）
-        api.loadAccIndex()
+        // 伴奏索引：进点歌页时拉一次（有落盘缓存则秒开）
+        MusicAPI.shared.loadAccIndex()
     }
 
     func activateSearch() {
@@ -129,8 +129,9 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
     private func applyFilter() {
         switch segmented.selectedSegmentIndex {
-        case 1:  // 伴奏：标题/标签带伴奏关键词，或命中伴奏索引
-            songs = allSongs.filter { $0.isAccompaniment || AccIndex.url(for: $0.title) != nil }
+        case 1:
+            // 伴奏：只收「伴奏库真实存在」的；标题带「KTV版伴奏」的咪咕条目实测是原唱文件（假伴奏），一律排除
+            songs = allSongs.filter { !$0.isAccompaniment && AccIndex.url(for: $0.title) != nil }
         case 2:  // 原唱：不带伴奏关键词
             songs = allSongs.filter { !$0.isAccompaniment }
         default:
@@ -175,8 +176,9 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! SongRowCell
         let s = songs[indexPath.row]
-        let hasAcc = AccIndex.url(for: s.title) != nil
-        cell.configure(title: s.title, artist: s.artist, duration: s.duration, hasAcc: hasAcc)
+        let hasAcc = !s.isAccompaniment && AccIndex.url(for: s.title) != nil
+        cell.configure(title: s.title, artist: s.artist, duration: s.duration, hasAcc: hasAcc,
+                       isFakeAcc: s.isAccompaniment && !hasAcc)
 
         cell.onSing = { [weak self] in
             guard let self = self else { return }
@@ -250,8 +252,8 @@ private final class SongRowCell: UITableViewCell {
         root.alignment = .center
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         contentView.addSubview(root)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
@@ -262,10 +264,10 @@ private final class SongRowCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(title: String, artist: String, duration: String, hasAcc: Bool) {
+    func configure(title: String, artist: String, duration: String, hasAcc: Bool, isFakeAcc: Bool = false) {
         titleLabel.text = title
-        let acc = hasAcc ? "有伴奏 · " : ""
-        subLabel.text = acc + [artist, duration].filter { !$0.isEmpty }.joined(separator: " · ")
+        let prefix = hasAcc ? "有伴奏 · " : (isFakeAcc ? "无真伴奏 · " : "")
+        subLabel.text = prefix + [artist, duration].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     @objc private func sing() { onSing?() }
     @objc private func listen() { onListen?() }
