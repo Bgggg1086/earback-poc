@@ -21,23 +21,32 @@ struct Song {
     }
 }
 
-struct PlayResult {
-    let url: String
+/// 一首歌解析出的全部播放源（原唱 + 真实伴奏；伴奏可能没有）
+struct SongSources: Codable {
+    let songId: String
     let title: String
     let artist: String
     let lyric: String
-    let src: String
-    /// 本次实际播放的是伴奏还是原唱（供 UI 显示与切换）
-    let isAccompaniment: Bool
+    let origURL: String
+    /// 只有服务端伴奏库 /api/acc 真实存在的伴奏才非空。
+    /// 注意：/api/search 里标题带「KTV版伴奏」的咪咕条目实测是原唱文件，不可信，绝不当作伴奏。
+    let accURL: String?
+    let accSource: String?
 }
 
 // MARK: - 伴奏索引（曲库伴奏不全，按“标准化歌名”匹配）
-/// 服务端 /api/acc/list 返回全量伴奏索引；App 启动时拉一次缓存到内存。
-/// 播放时按标准化歌名查：有伴奏就用伴奏直链，没有才用原唱。
+/// 服务端 /api/acc/list 返回全量伴奏索引；App 启动时拉一次并落盘缓存。
+/// 播放时按标准化歌名查：有真实伴奏就用伴奏直链，没有就明确回退原唱（不再假装是伴奏）。
 enum AccIndex {
     private static var byTitle: [String: String] = [:]   // 标准歌名 -> 相对URL
     private static var meta: [String: String] = [:]      // 标准歌名 -> 来源(官方KTV伴奏/AI分离/...)
+    private static var artistByTitle: [String: String] = [:]
     private static let lock = NSLock()
+
+    private static var cacheURL: URL {
+        let c = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        return c.appendingPathComponent("Singing/acc_index.json")
+    }
 
     /// 去掉括号内容、空格、标点，统一大小写，用于歌名匹配
     static func normalized(_ s: String) -> String {
@@ -56,10 +65,17 @@ enum AccIndex {
         return out
     }
 
+    /// 读取上次落盘的索引（冷启动立即有数据，不依赖网络先返回）
+    static func loadFromDisk() {
+        guard let data = try? Data(contentsOf: cacheURL),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        merge(arr, persist: false)
+    }
+
     /// 用 /api/acc/list 的 list 合并索引
-    static func merge(_ list: [[String: Any]]) {
+    static func merge(_ list: [[String: Any]], persist: Bool = true) {
+        var changed = false
         lock.lock()
-        defer { lock.unlock() }
         for it in list {
             guard let song = it["song"] as? String,
                   let url = it["url"] as? String, !song.isEmpty, !url.isEmpty else { continue }
@@ -67,7 +83,40 @@ enum AccIndex {
             if byTitle[key] == nil {
                 byTitle[key] = url
                 meta[key] = (it["source"] as? String) ?? ""
+                artistByTitle[key] = (it["artist"] as? String) ?? ""
+                changed = true
             }
+        }
+        lock.unlock()
+        if changed && persist { saveToDisk() }
+    }
+
+    /// 单条命中（/api/acc 按歌查询返回）也并入索引并落盘
+    static func mergeOne(song: String, artist: String, url: String, source: String) {
+        let key = normalized(song)
+        guard !key.isEmpty, !url.isEmpty else { return }
+        lock.lock()
+        let existed = byTitle[key] != nil
+        if !existed {
+            byTitle[key] = url
+            meta[key] = source
+            artistByTitle[key] = artist
+        }
+        lock.unlock()
+        if !existed { saveToDisk() }
+    }
+
+    private static func saveToDisk() {
+        lock.lock()
+        var arr: [[String: Any]] = []
+        for (k, u) in byTitle {
+            arr.append(["song": k, "artist": artistByTitle[k] ?? "", "url": u, "source": meta[k] ?? ""])
+        }
+        lock.unlock()
+        let dir = cacheURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONSerialization.data(withJSONObject: arr) {
+            try? data.write(to: cacheURL, options: .atomic)
         }
     }
 
@@ -106,6 +155,24 @@ struct ServerConfig {
             return v.isEmpty ? defaultKey : v
         }
         set { UserDefaults.standard.set(newValue, forKey: "srv_key") }
+    }
+
+    /// 旧版已下线的公网地址（403 / 无伴奏接口）自动迁回当前默认服务，避免升级后仍连旧地址
+    static func migrateIfNeeded() {
+        let d = UserDefaults.standard
+        if let b = d.string(forKey: "srv_base"), !b.isEmpty {
+            let staleHosts = ["my-music-player-96559.app.workbuddy.host"]
+            if staleHosts.contains(where: { b.contains($0) }) {
+                d.removeObject(forKey: "srv_base")
+                d.removeObject(forKey: "srv_sharecode")
+                if (d.string(forKey: "srv_key") ?? "") == "1122333" {
+                    d.removeObject(forKey: "srv_key")
+                }
+            }
+        }
+        if let sc = d.string(forKey: "srv_sharecode"), sc == "LE6KMPODAY" {
+            d.removeObject(forKey: "srv_sharecode")
+        }
     }
 }
 
@@ -177,6 +244,9 @@ final class MusicAPI {
     }
 
     private let session: URLSession
+
+    /// 全 App 共用（避免临时实例被释放导致启动时索引请求被取消）
+    static let shared = MusicAPI()
 
     init() {
         let cfg = URLSessionConfiguration.default
@@ -288,12 +358,10 @@ final class MusicAPI {
         }
     }
 
-    /// 取播放直链 + 歌词。
-    /// - preferAccompaniment: true 时若伴奏索引里有这首歌，用伴奏直链替换原唱（歌词仍取自 /api/play）
-    /// - 传 false 则强制原唱（用于“听原唱”）
-    func play(song: Song,
-              preferAccompaniment: Bool = true,
-              completion: @escaping (Result<PlayResult, Error>) -> Void) {
+    /// 解析一首歌的「原唱直链 + 真实伴奏直链 + 歌词」
+    /// - 原唱/歌词来自 /api/play
+    /// - 伴奏：先查本地索引（已落盘），未命中再按歌名查 /api/acc；都没有则 accURL = nil（不拿「KTV版伴奏」假条目冒充）
+    func resolve(song: Song, completion: @escaping (Result<SongSources, Error>) -> Void) {
         guard let url = makeURL(path: "/api/play", query: [
             "id": song.id,
             "t": song.title,
@@ -304,6 +372,7 @@ final class MusicAPI {
             return
         }
         getJSON(url) { [weak self] result in
+            guard let self = self else { return }
             switch result {
             case .failure(let err):
                 completion(.failure(err))
@@ -317,28 +386,47 @@ final class MusicAPI {
                     completion(.failure(APIError.server("没有播放地址")))
                     return
                 }
-                let selfRef = self
-                var playURL = selfRef?.absoluteMediaURL(raw) ?? raw
-                var usedAcc = false
-                // 伴奏优先：命中伴奏索引就用伴奏直链
-                if preferAccompaniment, let accURL = AccIndex.url(for: song.title) {
-                    playURL = selfRef?.absoluteMediaURL(accURL) ?? accURL
-                    usedAcc = true
+                let orig = self.absoluteMediaURL(raw)
+                let title = (dict["title"] as? String) ?? song.title
+                let artist = (dict["artist"] as? String) ?? song.artist
+                let lyric = (dict["lyric"] as? String) ?? ""
+                self.lookupAcc(song: song) { accRaw, accSrc in
+                    let accAbs = accRaw.map { self.absoluteMediaURL($0) }
+                    completion(.success(SongSources(
+                        songId: song.id, title: title, artist: artist, lyric: lyric,
+                        origURL: orig, accURL: accAbs, accSource: accSrc)))
                 }
-                let info = PlayResult(
-                    url: playURL,
-                    title: (dict["title"] as? String) ?? song.title,
-                    artist: (dict["artist"] as? String) ?? song.artist,
-                    lyric: (dict["lyric"] as? String) ?? "",
-                    src: usedAcc ? (AccIndex.source(for: song.title) ?? "伴奏") : (dict["src"] as? String ?? ""),
-                    isAccompaniment: usedAcc)
-                completion(.success(info))
+            }
+        }
+    }
+
+    /// 查真实伴奏（先索引，再按歌名现查 /api/acc）
+    private func lookupAcc(song: Song, completion: @escaping (String?, String?) -> Void) {
+        if let u = AccIndex.url(for: song.title) {
+            completion(u, AccIndex.source(for: song.title) ?? "伴奏")
+            return
+        }
+        guard let url = makeURL(path: "/api/acc", query: ["song": song.title, "artist": song.artist]) else {
+            completion(nil, nil)
+            return
+        }
+        getJSON(url) { result in
+            if case .success(let dict) = result,
+               (dict["code"] as? Int) == 1,
+               let list = dict["list"] as? [[String: Any]],
+               let first = list.first,
+               let u = first["url"] as? String, !u.isEmpty {
+                let src = (first["source"] as? String) ?? "伴奏"
+                AccIndex.mergeOne(song: song.title, artist: song.artist, url: u, source: src)
+                completion(u, src)
+            } else {
+                completion(nil, nil)
             }
         }
     }
 
     /// 相对地址（/acc/xxx.mp3）补成完整地址并带上 sharecode / k
-    private func absoluteMediaURL(_ raw: String) -> String {
+    func absoluteMediaURL(_ raw: String) -> String {
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") { return raw }
         let base = trimmedBase()
         var s = raw.hasPrefix("/") ? base + raw : base + "/" + raw
