@@ -96,12 +96,16 @@ final class ScoreEngine {
         }
 
         // 基础 40 + 完整度 32 + 响度 20 + 稳定性 8
-        var raw = 40.0 + completeness * 32.0 + loudness * 20.0 + stability * 8.0
+        let perfBase: Double = 40.0 + Double(completeness) * 32.0 + Double(loudness) * 20.0 + Double(stability) * 8.0
+        var raw: Double = perfBase
         // 有参考旋律且采到用户音高 → 音准占 45%，演唱表现占 55%（真正的音准打分）
         if let acc = pitchAccuracy() {
-            raw = raw * 0.55 + Double(acc) * 100.0 * 0.45
+            let perfPart: Double = raw * 0.55
+            let pitchPart: Double = Double(acc) * 45.0
+            raw = perfPart + pitchPart
         }
-        let score = Int(max(0, min(100, raw.rounded())))
+        let clamped: Double = max(0.0, min(100.0, raw.rounded()))
+        let score: Int = Int(clamped)
         lock.lock(); lineScores.append(score); lock.unlock()
         return score
     }
