@@ -10,6 +10,58 @@ final class ScoreEngine {
     private var lineScores: [Int] = []
     private let lock = NSLock()
 
+    // 本句参考旋律（来自 MelodyStore.lineRef）+ 实时音高采样
+    private var refFrames: [Float] = []
+    private var refStart: Double = 0
+    private var refHop: Double = 0
+    private var pitchSamples: [(t: Double, midi: Float)] = []
+
+    /// 开始新一句前设置该句的参考旋律帧（无参考传空数组即退回纯响度评分）
+    func setReference(frames: [Float], start: Double, hop: Double) {
+        lock.lock()
+        refFrames = frames
+        refStart = start
+        refHop = hop
+        pitchSamples.removeAll(keepingCapacity: true)
+        lock.unlock()
+    }
+
+    /// 每个 tick 采样一次实时音高（midi <= 40 或 >= 100 视为未检测到，忽略）
+    func samplePitch(t: Double, midi: Float) {
+        guard midi > 40, midi < 100 else { return }
+        lock.lock()
+        if pitchSamples.count < 600 { pitchSamples.append((t, midi)) }
+        lock.unlock()
+    }
+
+    /// 音准 0~1：每个有效采样对照参考帧；八度折叠后按半音偏差给分
+    private func pitchAccuracy() -> Float? {
+        lock.lock()
+        let frames = refFrames
+        let start = refStart
+        let hop = refHop
+        let samples = pitchSamples
+        lock.unlock()
+        guard !frames.isEmpty, hop > 0.001, samples.count >= 4 else { return nil }
+        var total: Float = 0
+        var n = 0
+        for s in samples {
+            let idx = Int(((s.t - start) / hop).rounded())
+            guard idx >= 0, idx < frames.count else { continue }
+            let r = frames[idx]
+            if r <= 0 { continue }
+            var u = s.midi
+            while u - r > 6 { u -= 12 }
+            while r - u > 6 { u += 12 }
+            let d = abs(u - r)
+            let sc: Float = d <= 0.5 ? 1.0 : (d <= 1.0 ? 0.72 : (d <= 2.0 ? 0.35 : 0.0))
+            total += sc
+            n += 1
+        }
+        guard n >= 3 else { return nil }
+        return total / Float(n)
+    }
+
     /// 开始新一句：清空上一句的电平采样
     func beginLine() {
         lock.lock(); lineLevels.removeAll(keepingCapacity: true); lock.unlock()
@@ -44,7 +96,11 @@ final class ScoreEngine {
         }
 
         // 基础 40 + 完整度 32 + 响度 20 + 稳定性 8
-        let raw = 40.0 + completeness * 32.0 + loudness * 20.0 + stability * 8.0
+        var raw = 40.0 + completeness * 32.0 + loudness * 20.0 + stability * 8.0
+        // 有参考旋律且采到用户音高 → 音准占 45%，演唱表现占 55%（真正的音准打分）
+        if let acc = pitchAccuracy() {
+            raw = raw * 0.55 + Double(acc) * 100.0 * 0.45
+        }
         let score = Int(max(0, min(100, raw.rounded())))
         lock.lock(); lineScores.append(score); lock.unlock()
         return score
@@ -86,6 +142,10 @@ final class ScoreEngine {
         lock.lock()
         lineLevels.removeAll(keepingCapacity: true)
         lineScores.removeAll(keepingCapacity: true)
+        pitchSamples.removeAll(keepingCapacity: true)
+        refFrames.removeAll(keepingCapacity: true)
+        refStart = 0
+        refHop = 0
         lock.unlock()
     }
 }
