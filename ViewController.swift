@@ -11,13 +11,10 @@ final class ViewController: UITabBarController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = Theme2.bgDeep
 
-        tabBar.tintColor = Theme.accent
-        let appearance = UITabBarAppearance()
-        appearance.configureWithDefaultBackground()
-        tabBar.standardAppearance = appearance
-        tabBar.scrollEdgeAppearance = appearance
+        // 统一 TabBar 外观，跟随当前皮肤（亮色主题白底深字 / 深色主题深底白字）
+        Theme2.applyBarAppearance(nav: nil, tab: tabBar)
 
         let home = HomeViewController()
         home.onQuickStart = { [weak self] in self?.openSearch() }
@@ -27,20 +24,23 @@ final class ViewController: UITabBarController {
         let recorded = RecordedSongsViewController()
         let profile = ProfileViewController()
 
-        let items: [(UIViewController, String, String)] = [
-            (home, "发现", "house.fill"),
-            (search, "点歌", "mic.fill"),
-            (selected, "已选", "music.note.list"),
-            (recorded, "已录", "opticaldisc"),
-            (profile, "我的", "person.crop.circle")
+        // (页面, 标题, 未选中图标, 选中图标)——选中态用填充版，与皮肤强调色呼应
+        let items: [(UIViewController, String, String, String)] = [
+            (home, "发现", "house", "house.fill"),
+            (search, "点歌", "mic", "mic.fill"),
+            (selected, "已选", "music.note.list", "music.note.list"),
+            (recorded, "已录", "opticaldisc", "opticaldisc.fill"),
+            (profile, "我的", "person.crop.circle", "person.crop.circle.fill")
         ]
-        viewControllers = items.map { vc, tabTitle, icon in
+        viewControllers = items.map { vc, tabTitle, icon, selIcon in
             let nav = UINavigationController(rootViewController: vc)
             nav.navigationBar.prefersLargeTitles = true
-            nav.navigationBar.tintColor = Theme.accent
-            nav.tabBarItem = UITabBarItem(title: tabTitle,
-                                          image: UIImage(systemName: icon),
-                                          selectedImage: nil)
+            Theme2.applyBarAppearance(nav: nav.navigationBar, tab: nil)
+            let item = UITabBarItem(title: tabTitle,
+                                    image: UIImage(systemName: icon),
+                                    selectedImage: UIImage(systemName: selIcon))
+            item.titlePositionAdjustment = UIOffset(horizontal: 0, vertical: -2)
+            nav.tabBarItem = item
             return nav
         }
 
