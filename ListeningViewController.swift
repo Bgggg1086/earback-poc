@@ -332,7 +332,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     }
 
     @objc private func downloadTapped() {
-        let pinned = media.isPinned(song)
+        let pinned = media.isPinned(song: song)
         media.setPinned(song: song, !pinned)
         updateDownloadIcon()
         showShortToast(pinned ? "已移出本地音乐" : "已存到本地音乐，离线可听可唱")
@@ -446,7 +446,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         favBtn.tintColor = on ? Theme2.gold : Theme2.violetLt
     }
     private func updateDownloadIcon() {
-        let on = media.isPinned(song)
+        let on = media.isPinned(song: song)
         downloadBtn.configuration?.title = on ? "已下载" : "下载"
         downloadBtn.tintColor = on ? Theme2.gold : Theme2.violetLt
     }

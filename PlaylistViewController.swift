@@ -46,7 +46,7 @@ final class PlaylistViewController: UIViewController, UITableViewDataSource, UIT
         var content = UIListContentConfiguration.subtitleCell()
         content.textProperties.color = Theme2.textPrimary
         content.secondaryTextProperties.color = Theme2.textSecondary
-        content.accessoryType = .disclosureIndicator
+        cell.accessoryType = .disclosureIndicator
         if indexPath.section == 0 {
             content.image = UIImage(systemName: "heart.fill")
             content.imageProperties.tintColor = .systemRed

@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 数据模型
 
-struct Song {
+struct Song: Codable {
     let id: String
     let title: String
     let artist: String

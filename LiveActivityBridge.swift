@@ -23,7 +23,8 @@ final class LiveActivityBridge {
             Task { try? await existing.update(using: state) }
             return
         }
-        if let a = try? Activity.request(attributes: attrs, content: state) {
+        let content = ActivityContent(state: state, staleDate: nil)
+        if let a = try? Activity.request(attributes: attrs, content: content) {
             activity = a
         }
     }

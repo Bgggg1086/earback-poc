@@ -1,7 +1,6 @@
 import Foundation
 
-// Song 全字段都是 String，自动合成 Codable 即可（不改原定义）
-extension Song: Codable {}
+// Song 已在 MusicAPI.swift 声明 Codable（全 String 字段自动合成）
 
 /// 用户歌单模型
 struct Playlist: Codable, Identifiable {

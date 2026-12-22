@@ -278,7 +278,7 @@ final class DrivingModeViewController: UIViewController, AVAudioPlayerDelegate {
         nc.addObserver(self, selector: #selector(remoteNext), name: .singingNextTrack, object: nil)
         nc.addObserver(self, selector: #selector(remotePrev), name: .singingPrevTrack, object: nil)
         nc.addObserver(self, selector: #selector(remoteSeek(_:)), name: .singingSeek, object: nil)
-        nc.addObserver(self, action: #selector(routeDisconnected), name: .singingCarDisconnected, object: nil)
+        nc.addObserver(self, selector: #selector(routeDisconnected), name: .singingCarDisconnected, object: nil)
     }
 
     @objc private func remoteToggle() { togglePlay() }

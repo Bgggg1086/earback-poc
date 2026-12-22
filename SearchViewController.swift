@@ -258,8 +258,8 @@ private final class SongRowCell: UITableViewCell {
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
             root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
-            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         ])
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -168,7 +168,7 @@ enum RecordingStore {
         ensureRoot()
         guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
         var out: [TakeMeta] = []
-        for d in dirs where d.isDirectory {
+        for d in dirs where d.hasDirectoryPath {
             if let m = loadMeta(takeId: d.lastPathComponent) { out.append(m) }
         }
         return out.sorted { $0.startedAt > $1.startedAt }
