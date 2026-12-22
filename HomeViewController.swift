@@ -74,26 +74,82 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     // MARK: - 数据
+    /// 发现页数据：热播不再直接取 /api/hot（线上该榜前 30 首全是周杰伦），
+    /// 改为多来源聚合 + 按歌手轮转限流，保证"最近热播"里各歌手均衡出现。
     private func loadData() {
-        // 热歌（默认 /api/hot）
-        api.playlist(.hot) { [weak self] result in
-            if case .success(let list) = result {
-                DispatchQueue.main.async { self?.hotSongs = Array(list.prefix(30)); self?.table.reloadData() }
+        let sources: [MusicAPI.PlaylistKind] = [.hot, .extra, .variety, .netease, .lizhi, .mine]
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var collected: [MusicAPI.PlaylistKind: [Song]] = [:]
+
+        for kind in sources {
+            group.enter()
+            api.playlist(kind) { result in
+                defer { group.leave() }
+                if case .success(let list) = result {
+                    lock.lock(); collected[kind] = list; lock.unlock()
+                }
             }
         }
-        // 各歌单拉前若干首（用于横滑封面与点开播放）
+        // 各歌单横滑卡片（周杰伦专题等）独立拉，保留专题语境
         for i in playlists.indices {
             let kind = playlists[i].kind
+            group.enter()
             api.playlist(kind) { [weak self] result in
+                defer { group.leave() }
                 if case .success(let list) = result {
+                    lock.lock()
+                    let top = Array(list.prefix(60))
+                    lock.unlock()
                     DispatchQueue.main.async {
                         guard let self = self else { return }
-                        if i < self.playlists.count { self.playlists[i].songs = Array(list.prefix(60)) }
-                        self.table.reloadData()
+                        if i < self.playlists.count { self.playlists[i].songs = top }
                     }
                 }
             }
         }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self else { return }
+            self.hotSongs = Self.mixedHot(from: collected)
+            // "每日推荐"（第 0 张卡）也用混排结果，避免点进去仍是清一色周杰伦
+            if self.playlists.indices.contains(0) { self.playlists[0].songs = self.hotSongs }
+            self.table.reloadData()
+        }
+    }
+
+    /// 多来源按歌手轮转混排：先把每首歌按歌手归类，再轮流从各歌手取一首，
+    /// 单个歌手最多 2 首，直到凑够 30 首。这样周杰伦只占 2 首，其余来自不同歌手。
+    private static func mixedHot(from collected: [MusicAPI.PlaylistKind: [Song]]) -> [Song] {
+        let order: [MusicAPI.PlaylistKind] = [.hot, .variety, .extra, .netease, .lizhi, .mine]
+        var byArtist: [String: [Song]] = [:]
+        var artistOrder: [String] = []
+        var seen = Set<String>()
+        for kind in order {
+            for s in collected[kind] ?? [] {
+                guard !seen.contains(s.id), !s.isAccompaniment else { continue }
+                seen.insert(s.id)
+                let artist = s.artist.isEmpty ? "未知" : s.artist
+                if byArtist[artist] == nil { artistOrder.append(artist) }
+                byArtist[artist]?.append(s)
+            }
+        }
+        var result: [Song] = []
+        var used: [String: Int] = [:]
+        var round = 0
+        let maxPerArtist = 2
+        while result.count < 30 {
+            var addedThisRound = false
+            for artist in artistOrder {
+                guard result.count < 30, let songs = byArtist[artist], round < songs.count else { continue }
+                if (used[artist] ?? 0) >= maxPerArtist { continue }
+                result.append(songs[round])
+                used[artist] = (used[artist] ?? 0) + 1
+                addedThisRound = true
+            }
+            if !addedThisRound { break }
+            round += 1
+        }
+        return result
     }
 
     private var allSongs: [Song] {
@@ -278,7 +334,8 @@ private final class PlaylistStripCell: UITableViewCell, UICollectionViewDataSour
     func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let c = cv.dequeueReusableCell(withReuseIdentifier: "pl", for: ip) as! PLCells
         let p = items[ip.item]
-        c.configure(title: p.title, sub: p.subtitle, theme: p.theme, count: p.songs.count)
+        c.configure(title: p.title, sub: p.subtitle, theme: p.theme, count: p.songs.count,
+                    coverSong: p.songs.first)
         return c
     }
     func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { onTap?(ip.item) }
@@ -286,9 +343,12 @@ private final class PlaylistStripCell: UITableViewCell, UICollectionViewDataSour
 
 private final class PLCells: UICollectionViewCell {
     private let art = UIView()
+    private let cover = UIImageView()
     private let name = UILabel()
     private let sub = UILabel()
     private let play = UIButton(type: .system)
+    private var loadToken = 0
+    private static var coverCache: [String: UIImage] = [:]
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -302,6 +362,13 @@ private final class PLCells: UICollectionViewCell {
         grad.colors = [Theme2.violet.cgColor, Theme2.violetLt.cgColor]
         grad.startPoint = CGPoint(x: 0, y: 0); grad.endPoint = CGPoint(x: 1, y: 1)
         art.layer.insertSublayer(grad, at: 0)
+
+        // 真实封面（异步加载，失败则露出渐变+音符兜底）
+        cover.contentMode = .scaleAspectFill
+        cover.clipsToBounds = true
+        cover.alpha = 0
+        cover.translatesAutoresizingMaskIntoConstraints = false
+        art.addSubview(cover)
 
         let music = UIImageView(image: UIImage(systemName: "music.note"))
         music.tintColor = .white.withAlphaComponent(0.9)
@@ -331,6 +398,10 @@ private final class PLCells: UICollectionViewCell {
             art.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             art.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             art.heightAnchor.constraint(equalToConstant: 130),
+            cover.topAnchor.constraint(equalTo: art.topAnchor),
+            cover.leadingAnchor.constraint(equalTo: art.leadingAnchor),
+            cover.trailingAnchor.constraint(equalTo: art.trailingAnchor),
+            cover.bottomAnchor.constraint(equalTo: art.bottomAnchor),
             music.centerXAnchor.constraint(equalTo: art.centerXAnchor),
             music.centerYAnchor.constraint(equalTo: art.centerYAnchor),
             music.widthAnchor.constraint(equalToConstant: 44), music.heightAnchor.constraint(equalToConstant: 44),
@@ -346,17 +417,46 @@ private final class PLCells: UICollectionViewCell {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func configure(title: String, sub s: String, theme: Int, count: Int) {
+    func configure(title: String, sub s: String, theme: Int, count: Int, coverSong: Song? = nil) {
         name.text = title
-        sub.text = count > 0 ? "\(s) · \(count)" : s
-        let palette: [(UIColor, UIColor)] = [
-            (.systemBlue, .systemTeal), (.systemRed, .systemOrange), (.systemPurple, .systemIndigo),
-            (.systemIndigo, .systemBlue), (.systemGreen, .systemTeal), (.systemOrange, .systemYellow),
-            (.systemPink, .systemPurple), (.systemGray, .systemGray2)
+        sub.text = count > 0 ? "\(s) · \(count) 首" : s
+        // 卡片渐变跟随当前皮肤：暖黄红 / 曜夜金 / 云村蓝，避免固定蓝橙紫与其他页割裂
+        let a = SkinManager.palette.accent
+        let b = SkinManager.palette.accentLt
+        let deep = SkinManager.palette.playerTop
+        let palettes: [(UIColor, UIColor)] = [
+            (a, b), (b, a), (deep, a),
+            (a, deep), (b, deep), (deep, b),
+            (a, b), (deep, a)
         ]
-        let pair = palette[theme % palette.count]
+        let pair = palettes[theme % palettes.count]
         if let grad = art.layer.sublayers?.first(where: { $0 is CAGradientLayer }) as? CAGradientLayer {
             grad.colors = [pair.0.cgColor, pair.1.cgColor]
+        }
+        play.layer.borderWidth = 1
+        play.layer.borderColor = UIColor.white.withAlphaComponent(0.7).cgColor
+
+        // 异步加载封面，失败保留渐变+音符兜底（卡片不再是空的）
+        loadToken += 1
+        let token = loadToken
+        cover.alpha = 0
+        guard let song = coverSong else { return }
+        let ck = "\(song.id)|\(song.title)|\(song.artist)"
+        if let cached = Self.coverCache[ck] {
+            cover.image = cached; cover.alpha = 1; return
+        }
+        MusicAPI.shared.coverURL(title: song.title, artist: song.artist, songId: song.id) { [weak self] urlStr in
+            guard let self = self, token == self.loadToken, let raw = urlStr,
+                  let url = URL(string: raw.hasPrefix("http") ? raw : ServerConfig.base + raw) else { return }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let d = data, let img = UIImage(data: d) else { return }
+                DispatchQueue.main.async {
+                    guard token == self.loadToken else { return }
+                    Self.coverCache[ck] = img
+                    self.cover.image = img
+                    UIView.animate(withDuration: 0.25) { self.cover.alpha = 1 }
+                }
+            }.resume()
         }
     }
 }
@@ -420,3 +520,6 @@ private final class SongRowView: UIView {
     @objc private func playT() { onPlay?() }
     @objc private func singT() { onSing?() }
 }
+
+// 注：PlaylistDetailViewController 统一定义在 PlaylistViewController.swift（支持 playlistID / 右滑移除），
+// 这里原先的旧副本已删除，避免 invalid redeclaration（Xcode 27 编译错误）。
