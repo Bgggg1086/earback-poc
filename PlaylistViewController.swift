@@ -112,13 +112,19 @@ final class PlaylistViewController: UIViewController, UITableViewDataSource, UIT
     }
 }
 
-/// 歌单详情：歌曲列表，每行 唱/听，右滑移除（"我喜欢的"右滑=取消收藏）
+/// 歌单详情：歌曲列表 + 播放模式（顺序/随机/循环），右滑移除（"我喜欢的"右滑=取消收藏）
 final class PlaylistDetailViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
 
     private let titleText: String
     private var songs: [Song]
     private let playlistID: String?
     private let table = UITableView(frame: .zero, style: .plain)
+    private let modeControl = UISegmentedControl(items: ["顺序", "随机", "循环"])
+    /// 播放模式：0=列表顺序 1=列表随机 2=列表循环
+    private var playModeIndex: Int {
+        get { UserDefaults.standard.integer(forKey: "melody.playlistMode") }
+        set { UserDefaults.standard.set(newValue, forKey: "melody.playlistMode") }
+    }
 
     init(title: String, songs: [Song], playlistID: String? = nil) {
         self.titleText = title
@@ -132,6 +138,13 @@ final class PlaylistDetailViewController: UIViewController, UITableViewDataSourc
         super.viewDidLoad()
         title = titleText
         view.backgroundColor = Theme2.bgDeep
+
+        modeControl.selectedSegmentIndex = playModeIndex
+        modeControl.selectedSegmentTintColor = Theme2.violet
+        modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
+        modeControl.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(modeControl)
+
         table.dataSource = self
         table.delegate = self
         table.backgroundColor = Theme2.bgDeep
@@ -140,12 +153,35 @@ final class PlaylistDetailViewController: UIViewController, UITableViewDataSourc
         table.contentInset.bottom = 24
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            table.topAnchor.constraint(equalTo: view.topAnchor),
+            modeControl.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            modeControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            modeControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            table.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
             table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+    }
+
+    @objc private func modeChanged() {
+        playModeIndex = modeControl.selectedSegmentIndex
+    }
+
+    /// 按当前模式组织播放队列：随机模式打乱顺序；循环模式与顺序一致（听歌页播完自动回到开头）
+    private func orderedQueue(from songs: [Song], startingAt start: Int) -> [Song] {
+        switch modeControl.selectedSegmentIndex {
+        case 1:  // 随机：打乱，但把当前点播的歌放到第一位
+            var shuffled = songs.shuffled()
+            if let i = shuffled.firstIndex(where: { $0.id == songs[start].id }) {
+                shuffled.remove(at: i)
+                shuffled.insert(songs[start], at: 0)
+            }
+            return shuffled
+        default:  // 顺序 / 循环
+            return songs
+        }
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { songs.count }
@@ -165,8 +201,14 @@ final class PlaylistDetailViewController: UIViewController, UITableViewDataSourc
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.row < songs.count else { return }
         let s = songs[indexPath.row]
-        navigationController?.pushViewController(ListeningViewController(song: s, queue: songs), animated: true)
+        // 同步播放模式给听歌页：随机=shuffle(2)，顺序/循环=sequence(0，播完回到开头即列表循环)
+        let mode = modeControl.selectedSegmentIndex == 1 ? 2 : 0
+        UserDefaults.standard.set(mode, forKey: "melody.playMode")
+        let queue = orderedQueue(from: songs, startingAt: indexPath.row)
+        navigationController?.pushViewController(
+            ListeningViewController(song: s, queue: queue, autoSkipOnFailure: true), animated: true)
     }
 
     func tableView(_ tableView: UITableView,
