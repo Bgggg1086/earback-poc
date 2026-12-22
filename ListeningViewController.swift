@@ -361,7 +361,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func diskImage() -> UIImage {
         let s = CGSize(width: 300, height: 300)
-        UIGraphicsImageRenderer(size: s).image { ctx in
+        return UIGraphicsImageRenderer(size: s).image { ctx in
             UIColor(white: 0.06, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: s))
             for i in stride(from: 8, to: 148, by: 4) {
@@ -373,7 +373,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         }
     }
     private func thumbImage() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 12, height: 12)).image { ctx in
+        return UIGraphicsImageRenderer(size: CGSize(width: 12, height: 12)).image { ctx in
             UIColor.white.setFill()
             ctx.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 12, height: 12))
         }
