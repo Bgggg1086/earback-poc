@@ -99,7 +99,9 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
     private var allSongs: [Song] {
         var seen = Set<String>(); var out: [Song] = []
         for s in hotSongs where !seen.contains(s.id) { seen.insert(s.id); out.append(s) }
-        for p in playlists for s in p.songs where !seen.contains(s.id) { seen.insert(s.id); out.append(s) }
+        for p in playlists {
+            for s in p.songs where !seen.contains(s.id) { seen.insert(s.id); out.append(s) }
+        }
         return out
     }
 
