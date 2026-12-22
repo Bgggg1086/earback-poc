@@ -1,39 +1,18 @@
 import UIKit
 
-/// 点歌页：顶部系统搜索栏 + 热门歌手 + 全部/伴奏/原唱筛选 + 结果列表（点行进听歌，行内 +选）
-final class SearchViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, UISearchBarDelegate {
+/// 点歌页：独立搜索输入框 + 热门歌手 + 全部/伴奏/原唱筛选 + 结果列表（点行进听歌，行内 +选）
+/// 彻底移除 UISearchController：iOS 26 下与 TabBar 切换、LargeTitle、键盘第一响应同时发生时
+/// 会触发系统级崩溃（点「点歌」/「快速K歌」秒退）。改用普通 UITextField，零系统搜索控制器依赖。
+final class SearchViewController: UIViewController, UITextFieldDelegate, UITableViewDataSource, UITableViewDelegate {
 
     private let api = MusicAPI()
+    private let searchField = UITextField()
     private let segmented = UISegmentedControl(items: ["全部", "伴奏", "原唱"])
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private let artistBar = UIScrollView()
     private let artistStack = UIStackView()
     private let hotArtists = ["周杰伦", "林俊杰", "陈奕迅", "王力宏", "薛之谦",
                               "毛不易", "刘德华", "张学友", "邓紫棋", "五月天"]
-
-    /// 用普通 var + init 中构建，避免 lazy 首次访问落在 viewDidLoad 的 tab 加载时序里导致崩溃
-    private var searchController: UISearchController!
-
-    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
-        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
-        buildSearchController()
-    }
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        buildSearchController()
-    }
-    private func buildSearchController() {
-        let sc = UISearchController(searchResultsController: nil)
-        sc.searchResultsUpdater = self
-        sc.obscuresBackgroundDuringPresentation = false
-        sc.searchBar.delegate = self
-        sc.searchBar.placeholder = "搜索歌曲、歌手"
-        sc.searchBar.tintColor = Theme2.violetLt
-        sc.searchBar.autocapitalizationType = .none
-        sc.searchBar.autocorrectionType = .no
-        sc.searchBar.returnKeyType = .search
-        self.searchController = sc
-    }
 
     private var allSongs: [Song] = []
     private var songs: [Song] = []
@@ -47,11 +26,32 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "点歌"
+        navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = Theme2.bgDeep
-        if searchController == nil { buildSearchController() }
-        navigationItem.searchController = searchController
-        navigationItem.hidesSearchBarWhenScrolling = false
-        definesPresentationContext = true
+
+        // 独立搜索框（不挂 navigationItem.searchController，避免系统搜索控制器崩溃）
+        searchField.placeholder = "搜索歌曲、歌手"
+        searchField.font = .systemFont(ofSize: 15)
+        searchField.textColor = Theme2.textPrimary
+        searchField.backgroundColor = Theme2.bgCard
+        searchField.layer.cornerRadius = 12
+        searchField.layer.borderWidth = 1
+        searchField.layer.borderColor = Theme2.glassBorder.cgColor
+        searchField.clipsToBounds = true
+        searchField.autocapitalizationType = .none
+        searchField.autocorrectionType = .no
+        searchField.returnKeyType = .search
+        searchField.clearButtonMode = .whileEditing
+        searchField.delegate = self
+        searchField.addTarget(self, action: #selector(searchTextChanged), for: .editingChanged)
+        let icon = UIImageView(image: UIImage(systemName: "magnifyingglass"))
+        icon.tintColor = Theme2.textSecondary
+        icon.contentMode = .center
+        icon.frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+        searchField.leftView = icon
+        searchField.leftViewMode = .always
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(searchField)
 
         segmented.selectedSegmentIndex = 0
         segmented.selectedSegmentTintColor = Theme2.violet
@@ -75,7 +75,12 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            segmented.topAnchor.constraint(equalTo: safe.topAnchor, constant: 6),
+            searchField.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
+            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            searchField.heightAnchor.constraint(equalToConstant: 40),
+
+            segmented.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
             segmented.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             segmented.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
@@ -143,25 +148,24 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     @objc private func artistTapped(_ b: UIButton) {
         guard b.tag < hotArtists.count else { return }
         let name = hotArtists[b.tag]
-        searchController.searchBar.text = name
+        searchField.text = name
         pending?.cancel()
         runSearch(name)
-        searchController.searchBar.resignFirstResponder()
+        searchField.resignFirstResponder()
     }
 
+    /// 「快速 K 歌」入口：只让普通输入框成为第一响应者，不做任何搜索控制器激活
     func activateSearch() {
         loadViewIfNeeded()
-        guard let sc = searchController else { return }
-        sc.isActive = true
         DispatchQueue.main.async { [weak self] in
-            self?.searchController?.searchBar.becomeFirstResponder()
+            self?.searchField.becomeFirstResponder()
         }
     }
 
     // MARK: - 搜索
 
-    func updateSearchResults(for searchController: UISearchController) {
-        let q = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    @objc private func searchTextChanged() {
+        let q = (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         pending?.cancel()
 
         guard !q.isEmpty else {
@@ -176,12 +180,13 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
-    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
-        searchBar.resignFirstResponder()
-        let q = (searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        let q = (textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return true }
         pending?.cancel()
         runSearch(q)
+        return true
     }
 
     private func runSearch(_ q: String) {
