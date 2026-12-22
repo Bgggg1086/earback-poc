@@ -11,7 +11,18 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     private let hotArtists = ["周杰伦", "林俊杰", "陈奕迅", "王力宏", "薛之谦",
                               "毛不易", "刘德华", "张学友", "邓紫棋", "五月天"]
 
-    private lazy var searchController: UISearchController = {
+    /// 用普通 var + init 中构建，避免 lazy 首次访问落在 viewDidLoad 的 tab 加载时序里导致崩溃
+    private var searchController: UISearchController!
+
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        buildSearchController()
+    }
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        buildSearchController()
+    }
+    private func buildSearchController() {
         let sc = UISearchController(searchResultsController: nil)
         sc.searchResultsUpdater = self
         sc.obscuresBackgroundDuringPresentation = false
@@ -21,8 +32,8 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         sc.searchBar.autocapitalizationType = .none
         sc.searchBar.autocorrectionType = .no
         sc.searchBar.returnKeyType = .search
-        return sc
-    }()
+        self.searchController = sc
+    }
 
     private var allSongs: [Song] = []
     private var songs: [Song] = []
@@ -37,6 +48,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         super.viewDidLoad()
         title = "点歌"
         view.backgroundColor = Theme2.bgDeep
+        if searchController == nil { buildSearchController() }
         navigationItem.searchController = searchController
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
@@ -139,9 +151,10 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
     func activateSearch() {
         loadViewIfNeeded()
-        searchController.isActive = true
+        guard let sc = searchController else { return }
+        sc.isActive = true
         DispatchQueue.main.async { [weak self] in
-            self?.searchController.searchBar.becomeFirstResponder()
+            self?.searchController?.searchBar.becomeFirstResponder()
         }
     }
 
@@ -241,6 +254,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { songs.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard indexPath.row < songs.count else { return UITableViewCell() }
         let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! SongRowCell
         Theme2.styleCell(cell)
         let s = songs[indexPath.row]
