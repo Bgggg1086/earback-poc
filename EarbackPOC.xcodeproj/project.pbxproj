@@ -53,6 +53,7 @@
 		D01000000000000000000001 /* PlaybackQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000001 /* PlaybackQueue.swift */; };
 		D01000000000000000000002 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000002 /* AudioSessionManager.swift */; };
 		D01000000000000000000003 /* NowPlayingCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000003 /* NowPlayingCenter.swift */; };
+		D01000000000000000000030 /* AudioPlaybackStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000030 /* AudioPlaybackStore.swift */; };
 		D01000000000000000000004 /* Theme2.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000004 /* Theme2.swift */; };
 		D01000000000000000000005 /* FavStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000005 /* FavStore.swift */; };
 		D01000000000000000000006 /* ListeningViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000006 /* ListeningViewController.swift */; };
@@ -118,6 +119,7 @@
 		D02000000000000000000001 /* PlaybackQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueue.swift; sourceTree = "<group>"; };
 		D02000000000000000000002 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		D02000000000000000000003 /* NowPlayingCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingCenter.swift; sourceTree = "<group>"; };
+		D02000000000000000000030 /* AudioPlaybackStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackStore.swift; sourceTree = "<group>"; };
 		D02000000000000000000004 /* Theme2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme2.swift; sourceTree = "<group>"; };
 		D02000000000000000000005 /* FavStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavStore.swift; sourceTree = "<group>"; };
 		D02000000000000000000006 /* ListeningViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningViewController.swift; sourceTree = "<group>"; };
@@ -202,6 +204,7 @@
 				D02000000000000000000001 /* PlaybackQueue.swift */,
 				D02000000000000000000002 /* AudioSessionManager.swift */,
 				D02000000000000000000003 /* NowPlayingCenter.swift */,
+				D02000000000000000000030 /* AudioPlaybackStore.swift */,
 				D02000000000000000000004 /* Theme2.swift */,
 				D02000000000000000000005 /* FavStore.swift */,
 				D02000000000000000000006 /* ListeningViewController.swift */,
@@ -341,6 +344,7 @@
 				D01000000000000000000001 /* PlaybackQueue.swift in Sources */,
 				D01000000000000000000002 /* AudioSessionManager.swift in Sources */,
 				D01000000000000000000003 /* NowPlayingCenter.swift in Sources */,
+				D01000000000000000000030 /* AudioPlaybackStore.swift in Sources */,
 				D01000000000000000000004 /* Theme2.swift in Sources */,
 				D01000000000000000000005 /* FavStore.swift in Sources */,
 				D01000000000000000000006 /* ListeningViewController.swift in Sources */,
