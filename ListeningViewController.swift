@@ -11,6 +11,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private let api = MusicAPI()
     private let media = MediaStore.shared
     private let npc = NowPlayingCenter.shared
+    private let store = AudioPlaybackStore.shared
 
     private var source: SongSources?
     private var origPlayer: AVAudioPlayer?
@@ -20,7 +21,10 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private var activeIndex = -1
     private var timer: Timer?
     private var loadToken = 0
-    private var lyricMode = false
+    private var lyricMode = true   // 听歌默认显示实时滚动歌词
+    private var lyricTopInset: NSLayoutConstraint?
+    private var lyricBottomInset: NSLayoutConstraint?
+    private var didInitialLyricScroll = false
 
     // UI
     private let bgGradient = CAGradientLayer()
@@ -56,6 +60,13 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private let lyricStack = UIStackView()
     private var lyricLabels: [UILabel] = []
 
+    // 播放模式：顺序 / 单曲循环 / 随机（本页管理，切歌时传给下一页）
+    private enum PlayMode: Int { case sequence = 0, single = 1, shuffle = 2 }
+    private var playMode: PlayMode {
+        get { PlayMode(rawValue: UserDefaults.standard.integer(forKey: "melody.playMode")) ?? .sequence }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "melody.playMode") }
+    }
+
     private let loadingLabel = UILabel()
     private let topTitle = UILabel()
     private let downChevron = UIImageView()
@@ -72,21 +83,49 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         super.viewDidLoad()
         view.backgroundColor = Theme2.Player.bottom
         buildUI()
+        applyLyricMode(animated: false)
         load()
         registerRemote()
+        NotificationCenter.default.addObserver(self, selector: #selector(onPlaybackStateChanged),
+                                               name: .audioPlaybackStateChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onTrackFinished),
+                                               name: .singingTrackFinished, object: nil)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         bgGradient.frame = view.bounds
         vinyl.layer.cornerRadius = vinyl.bounds.width / 2
+        // 歌词区上下留半个屏高，保证第一句/最后一句也能滚到正中
+        let inset = max(120, lyricScroll.bounds.height / 2 - 30)
+        if let t = lyricTopInset, abs(t.constant - inset) > 2 {
+            t.constant = inset
+            if let b = lyricBottomInset { b.constant = -inset }
+            lyricScroll.layoutIfNeeded()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        // 只停本页 UI 定时器；播放器由 AudioPlaybackStore 单例托管，退页后继续后台播放
         timer?.invalidate(); timer = nil
     }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // 从别页返回时，若单例里仍有正在播放的同一首歌，恢复 UI 定时器同步进度
+        if store.currentPlayer?.isPlaying == true, store.song?.id == song.id {
+            startTimer()
+            updateLyrics(at: store.currentPlayer?.currentTime ?? 0)
+        }
+    }
     deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func onPlaybackStateChanged() {
+        guard isViewLoaded else { return }
+        setPlayIcon(playing: store.isPlaying)
+        if store.isPlaying { startVinylSpin() } else { stopVinylSpin() }
+        showNowPlaying(elapsed: store.currentTime, playing: store.isPlaying)
+    }
 
     // MARK: - UI
     private func buildUI() {
@@ -133,6 +172,11 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         vinylLabel.backgroundColor = Theme2.Player.mid
         vinylLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(vinylLabel)
+        // 黑胶可点：歌词模式下点黑胶切回唱片视图，唱片模式下点黑胶切到歌词
+        for disk in [vinyl, vinylLabel] {
+            disk.isUserInteractionEnabled = true
+            disk.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleLyric)))
+        }
 
         // 唱针
         tonearm.backgroundColor = UIColor.clear
@@ -192,9 +236,10 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         commentBtn.addTarget(self, action: #selector(commentTapped), for: .touchUpInside)
         for v in [tagLabel, titleLabel, artistLabel] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
 
-        // 歌词（点击歌名切换显隐）
-        lyricScroll.alpha = 0
-        lyricScroll.isUserInteractionEnabled = false
+        // 歌词（默认显示，点歌名或黑胶可切回唱片视图）
+        lyricScroll.alpha = 1
+        lyricScroll.isUserInteractionEnabled = true
+        lyricScroll.showsVerticalScrollIndicator = false
         lyricScroll.translatesAutoresizingMaskIntoConstraints = false
         lyricStack.axis = .vertical
         lyricStack.alignment = .center
@@ -202,6 +247,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         lyricStack.translatesAutoresizingMaskIntoConstraints = false
         lyricScroll.addSubview(lyricStack)
         view.addSubview(lyricScroll)
+        // 歌词区不整区加 tap：点某句会跳到该句时间（lyricLineTapped），
+        // 切换唱片/歌词视图走点歌名或点黑胶，避免两种手势互相干扰。
 
         // 进度
         progress.minimumValue = 0
@@ -224,7 +271,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         for v in [timeLabel, qualityLabel] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
 
         // 控制
-        loopBtn.setImage(UIImage(systemName: "repeat"), for: .normal)
+        loopBtn.addTarget(self, action: #selector(loopTapped), for: .touchUpInside)
         prevBtn.setImage(UIImage(systemName: "backward.fill"), for: .normal)
         playBtn.setImage(UIImage(systemName: "pause.fill"), for: .normal)
         nextBtn.setImage(UIImage(systemName: "forward.fill"), for: .normal)
@@ -233,6 +280,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             b.tintColor = Theme2.Player.text
             b.translatesAutoresizingMaskIntoConstraints = false
         }
+        refreshLoopIcon()  // 放在统一 tint 之后，保留单曲/随机模式的高亮色
         playBtn.backgroundColor = .white
         playBtn.layer.cornerRadius = 33
         playBtn.tintColor = Theme2.Player.bottom
@@ -253,17 +301,12 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             b.translatesAutoresizingMaskIntoConstraints = false
             b.addTarget(self, action: #selector(toolTapped(_:)), for: .touchUpInside)
         }
-        toolFx.tag = 1
 
-        // 麦克风进唱
+        // 麦克风进唱：缩小为右上角小圆钮，不再占据左下角大块面积
         micFab.setImage(UIImage(systemName: "mic.fill"), for: .normal)
         micFab.tintColor = .white
         micFab.backgroundColor = Theme2.violet
-        micFab.layer.cornerRadius = 28
-        micFab.layer.shadowColor = Theme2.violet.cgColor
-        micFab.layer.shadowOpacity = 0.5
-        micFab.layer.shadowRadius = 12
-        micFab.layer.shadowOffset = CGSize(width: 0, height: 6)
+        micFab.layer.cornerRadius = 17
         micFab.translatesAutoresizingMaskIntoConstraints = false
         micFab.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
         view.addSubview(micFab)
@@ -284,6 +327,10 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         view.addSubview(actions)
 
         let H = view.safeAreaLayoutGuide
+        let topInset = lyricStack.topAnchor.constraint(equalTo: lyricScroll.contentLayoutGuide.topAnchor, constant: 90)
+        let bottomInset = lyricStack.bottomAnchor.constraint(equalTo: lyricScroll.contentLayoutGuide.bottomAnchor, constant: -90)
+        lyricTopInset = topInset
+        lyricBottomInset = bottomInset
         NSLayoutConstraint.activate([
             glow.topAnchor.constraint(equalTo: view.topAnchor, constant: -60),
             glow.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -297,14 +344,14 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             refreshBtn.topAnchor.constraint(equalTo: H.topAnchor, constant: 6),
             refreshBtn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
-            loadingLabel.topAnchor.constraint(equalTo: H.topAnchor, constant: 44),
+            loadingLabel.topAnchor.constraint(equalTo: H.topAnchor, constant: 38),
             loadingLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            tonearm.topAnchor.constraint(equalTo: H.topAnchor, constant: 40),
+            tonearm.topAnchor.constraint(equalTo: H.topAnchor, constant: 26),
             tonearm.centerXAnchor.constraint(equalTo: view.centerXAnchor, constant: -46),
-            tonearm.widthAnchor.constraint(equalToConstant: 40), tonearm.heightAnchor.constraint(equalToConstant: 120),
+            tonearm.widthAnchor.constraint(equalToConstant: 40), tonearm.heightAnchor.constraint(equalToConstant: 110),
 
-            vinyl.topAnchor.constraint(equalTo: H.topAnchor, constant: 72),
+            vinyl.topAnchor.constraint(equalTo: H.topAnchor, constant: 46),
             vinyl.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             vinyl.widthAnchor.constraint(equalToConstant: 300), vinyl.heightAnchor.constraint(equalToConstant: 300),
             vinylLabel.centerXAnchor.constraint(equalTo: vinyl.centerXAnchor),
@@ -321,15 +368,17 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             actions.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 14),
             actions.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            lyricScroll.topAnchor.constraint(equalTo: H.topAnchor, constant: 90),
+            lyricScroll.topAnchor.constraint(equalTo: H.topAnchor, constant: 64),
             lyricScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             lyricScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             lyricScroll.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -70),
-            lyricStack.topAnchor.constraint(equalTo: lyricScroll.topAnchor, constant: 90),
-            lyricStack.leadingAnchor.constraint(equalTo: lyricScroll.leadingAnchor),
-            lyricStack.trailingAnchor.constraint(equalTo: lyricScroll.trailingAnchor),
-            lyricStack.bottomAnchor.constraint(equalTo: lyricScroll.bottomAnchor),
-            lyricStack.widthAnchor.constraint(equalTo: lyricScroll.widthAnchor),
+            // 歌词 stack 必须绑 contentLayoutGuide 才能撑开 contentSize 实现滚动；
+            // 之前绑 scroll 的 frame，contentSize 永远等于可见高度，所以滚不动。
+            topInset,
+            lyricStack.leadingAnchor.constraint(equalTo: lyricScroll.contentLayoutGuide.leadingAnchor),
+            lyricStack.trailingAnchor.constraint(equalTo: lyricScroll.contentLayoutGuide.trailingAnchor),
+            bottomInset,
+            lyricStack.widthAnchor.constraint(equalTo: lyricScroll.frameLayoutGuide.widthAnchor),
 
             progress.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 22),
             progress.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
@@ -352,9 +401,9 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             tools.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             tools.bottomAnchor.constraint(lessThanOrEqualTo: H.bottomAnchor, constant: -24),
 
-            micFab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
-            micFab.bottomAnchor.constraint(equalTo: H.bottomAnchor, constant: -28),
-            micFab.widthAnchor.constraint(equalToConstant: 56), micFab.heightAnchor.constraint(equalToConstant: 56)
+            micFab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -62),
+            micFab.topAnchor.constraint(equalTo: H.topAnchor, constant: 2),
+            micFab.widthAnchor.constraint(equalToConstant: 34), micFab.heightAnchor.constraint(equalToConstant: 34)
         ])
         refreshFavIcon(); updateDownloadIcon()
     }
@@ -403,31 +452,68 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
                         self.lines = LRC.parse(ps.sources.lyric)
                         self.buildLyrics()
                         self.startPlayers(acc: ps.accLocal, orig: ps.origLocal)
-                        self.npc.artwork(for: self.song, remoteURL: nil) { [weak self] img in
-                            guard let self = self, let img = img else { return }
-                            self.coverImage.image = img
-                            self.vinylLabel.image = img
-                            self.glow.backgroundColor = img.averageColor()?.withAlphaComponent(0.18)
-                        }
+                        // 真实专辑封面：先查 /api/play 的 cover 字段，再取图；之前传 nil 导致永远显示占位图
+                        self.loadRealCover(ps: ps)
                         self.showNowPlaying(elapsed: 0, playing: true)
                     }
                 }
             }
     }
 
+    /// 加载真实专辑封面：先向服务端查 /api/play 的 cover 字段，再取图并更新黑胶中心与氛围光。
+    /// 取不到（部分老歌无封面）时回退到带首字的渐变占位图，保证界面不空。
+    private func loadRealCover(ps: PreparedSong) {
+        let token = loadToken
+        api.coverURL(title: self.song.title, artist: self.song.artist, songId: self.song.id) { [weak self] raw in
+            guard let self = self, token == self.loadToken else { return }
+            let full: String? = raw.map { r in
+                if r.hasPrefix("http") { return r }
+                return ServerConfig.base + (r.hasPrefix("/") ? r : "/" + r)
+            }
+            self.npc.artwork(for: self.song, remoteURL: full) { [weak self] img in
+                guard let self = self, token == self.loadToken, let img = img else { return }
+                DispatchQueue.main.async {
+                    self.coverImage.image = img
+                    self.vinylLabel.image = img
+                    self.glow.backgroundColor = img.averageColor()?.withAlphaComponent(0.18)
+                    // 锁屏/车机封面同步刷新
+                    self.showNowPlaying(elapsed: self.currentPlayer()?.currentTime ?? 0,
+                                        playing: self.currentPlayer()?.isPlaying ?? false)
+                }
+            }
+        }
+    }
+
     private func buildLyrics() {
         lyricLabels.removeAll()
         lyricStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for l in lines {
+        for (i, l) in lines.enumerated() {
             let lab = UILabel()
             lab.text = l.text
             lab.font = .systemFont(ofSize: 15, weight: .regular)
             lab.textColor = UIColor.white.withAlphaComponent(0.35)
             lab.textAlignment = .center
             lab.numberOfLines = 1
+            lab.isUserInteractionEnabled = true
+            lab.tag = i
+            lab.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(lyricLineTapped(_:))))
             lyricLabels.append(lab)
             lyricStack.addArrangedSubview(lab)
         }
+        activeIndex = -1
+        didInitialLyricScroll = false
+        // 首屏即高亮当前句并滚到正中
+        if lyricMode { updateLyrics(at: currentPlayer()?.currentTime ?? 0) }
+    }
+
+    /// 点某句歌词 → 跳到该句时间并高亮
+    @objc private func lyricLineTapped(_ g: UITapGestureRecognizer) {
+        guard let idx = g.view?.tag, idx < lines.count else { return }
+        let t = lines[idx].time
+        currentPlayer()?.currentTime = t
+        progress.value = Float(t)
+        updateLyrics(at: t)
+        showNowPlaying(elapsed: t, playing: currentPlayer()?.isPlaying ?? false)
     }
 
     private func startPlayers(acc: URL?, orig: URL?) {
@@ -437,6 +523,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         let p = currentPlayer()
         p?.volume = 1.0
         p?.play()
+        // 交给单例托管：退页/切 Tab 后播放器不被释放，音乐继续后台播放
+        store.keep(orig: origPlayer, acc: accPlayer, song: song, queue: queue, preferOriginal: listeningOriginal)
         setPlayIcon(playing: true)
         progress.maximumValue = Float(max(p?.duration ?? 1, 1))
         startTimer()
@@ -450,17 +538,74 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private func currentPlayer() -> AVAudioPlayer? { listeningOriginal ? origPlayer : accPlayer }
 
     // MARK: - 播放控制
-    @objc private func togglePlay() {
-        guard let p = currentPlayer() else { return }
-        if p.isPlaying { p.pause(); setPlayIcon(playing: false); stopVinylSpin() }
-        else { p.play(); setPlayIcon(playing: true); startVinylSpin() }
-        showNowPlaying(elapsed: p.currentTime, playing: p.isPlaying)
+    @objc private func togglePlay() { store.toggle() }
+
+    /// 播放顺序按钮：顺序 → 单曲循环 → 随机，循环切换并持久化
+    private func refreshLoopIcon() {
+        let (icon, color): (String, UIColor) = {
+            switch playMode {
+            case .sequence: return ("repeat", Theme2.Player.text)
+            case .single:   return ("repeat.1", Theme2.violetLt)
+            case .shuffle:  return ("shuffle", Theme2.violetLt)
+            }
+        }()
+        loopBtn.setImage(UIImage(systemName: icon), for: .normal)
+        loopBtn.tintColor = color
     }
+    @objc private func loopTapped() {
+        let next: PlayMode
+        switch playMode {
+        case .sequence: next = .single
+        case .single:   next = .shuffle
+        case .shuffle:  next = .sequence
+        }
+        playMode = next
+        refreshLoopIcon()
+        let msg: String
+        switch next {
+        case .sequence: msg = "顺序播放"
+        case .single:   msg = "单曲循环"
+        case .shuffle:  msg = "随机播放"
+        }
+        showShortToast(msg)
+    }
+
+    /// 当前曲目自然播完：按播放模式决定循环 / 随机 / 顺序
+    @objc private func onTrackFinished() {
+        switch playMode {
+        case .single:
+            // 单曲循环：从头再播当前歌
+            currentPlayer()?.currentTime = 0
+            store.resume()
+        case .shuffle:
+            shuffleNext()
+        case .sequence:
+            if let i = queue.firstIndex(where: { $0.id == song.id }), i + 1 < queue.count {
+                switchTo(queue[i + 1])
+            } else {
+                // 列表末尾：回到第一首，形成列表循环
+                if let first = queue.first { switchTo(first) }
+            }
+        }
+    }
+
+    private func shuffleNext() {
+        guard queue.count > 1 else {
+            currentPlayer()?.currentTime = 0
+            store.resume()
+            return
+        }
+        var idx = Int.random(in: 0..<queue.count)
+        if queue[idx].id == song.id { idx = (idx + 1) % queue.count }
+        switchTo(queue[idx])
+    }
+
     @objc private func prevTapped() {
         if let i = queue.firstIndex(where: { $0.id == song.id }), i > 0 { switchTo(queue[i - 1]); return }
         currentPlayer()?.currentTime = 0
     }
     @objc private func nextTapped() {
+        if playMode == .shuffle { shuffleNext(); return }
         if let i = queue.firstIndex(where: { $0.id == song.id }), i + 1 < queue.count { switchTo(queue[i + 1]); return }
         showShortToast("已经是最后一首")
     }
@@ -477,25 +622,38 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     }
     @objc private func toggleLyric() {
         lyricMode.toggle()
-        UIView.animate(withDuration: 0.25) {
+        applyLyricMode(animated: true)
+    }
+
+    /// 统一应用歌词/唱片视图切换（初始进入也走这里，保证初始值一致）
+    private func applyLyricMode(animated: Bool) {
+        let apply = {
             self.lyricScroll.alpha = self.lyricMode ? 1 : 0
             self.lyricScroll.isUserInteractionEnabled = self.lyricMode
-            self.vinyl.alpha = self.lyricMode ? 0.15 : 1
-            self.vinylLabel.alpha = self.lyricMode ? 0.15 : 1
+            self.vinyl.alpha = self.lyricMode ? 0.18 : 1
+            self.vinylLabel.alpha = self.lyricMode ? 0.18 : 1
             self.tonearm.alpha = self.lyricMode ? 0 : 1
             self.tagLabel.alpha = self.lyricMode ? 0 : 1
         }
+        if animated { UIView.animate(withDuration: 0.25, animations: apply) }
+        else { apply() }
+        if lyricMode { updateLyrics(at: currentPlayer()?.currentTime ?? 0) }
     }
     @objc private func listTapped() { showShortToast("队列共 \(queue.count) 首（上下首切换）") }
     @objc private func pullToRefresh() { load() }
     @objc private func commentTapped() { showShortToast("评论功能待开放") }
     @objc private func toolTapped(_ b: UIButton) {
-        if b.tag == 1 { micTapped(); return }
-        showShortToast("音效设置请在演唱页调音抽屉里调整")
+        // 灯泡=音效/氛围，不再误跳演唱页；演唱入口统一走右上角麦克风按钮
+        if b == toolFx { showShortToast("点右上角麦克风可进演唱页调音效"); return }
+        if b == toolDevice { showShortToast("当前输出：\(AudioSessionManager.shared.isCarRoute() ? "车机" : "本机扬声器")"); return }
+        if b == toolQuality { showShortToast("极高音质 · 清澈人声"); return }
+        showShortToast("《\(song.title)》")
     }
 
     // MARK: - 操作
     @objc private func micTapped() {
+        // 进演唱页前暂停听歌单例，避免演唱伴奏与听歌音频双份叠加
+        store.pause()
         navigationController?.pushViewController(PlayerViewController(song: song, forceOriginal: false), animated: true)
     }
     @objc private func favTapped() {
@@ -514,23 +672,13 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private func registerRemote() {
         NowPlayingCenter.shared.registerCommands()
         let nc = NotificationCenter.default
-        nc.addObserver(self, selector: #selector(remoteToggle), name: .singingTogglePlay, object: nil)
-        nc.addObserver(self, selector: #selector(remotePause), name: .singingPause, object: nil)
-        nc.addObserver(self, selector: #selector(remoteResume), name: .singingResume, object: nil)
+        // toggle/pause/resume/seek 由 AudioPlaybackStore 单例统一处理（退页后仍有效，避免双重响应）
+        // 这里只保留上下首：切歌需要重建听歌页 UI
         nc.addObserver(self, selector: #selector(remoteNext), name: .singingNextTrack, object: nil)
         nc.addObserver(self, selector: #selector(remotePrev), name: .singingPrevTrack, object: nil)
-        nc.addObserver(self, selector: #selector(remoteSeek(_:)), name: .singingSeek, object: nil)
     }
-    @objc private func remoteToggle() { togglePlay() }
-    @objc private func remotePause() { currentPlayer()?.pause(); setPlayIcon(playing: false); stopVinylSpin() }
-    @objc private func remoteResume() { currentPlayer()?.play(); setPlayIcon(playing: true); startVinylSpin() }
     @objc private func remoteNext() { nextTapped() }
     @objc private func remotePrev() { prevTapped() }
-    @objc private func remoteSeek(_ n: Notification) {
-        guard let t = n.userInfo?["time"] as? TimeInterval else { return }
-        currentPlayer()?.currentTime = t
-        updateLyrics(at: t)
-    }
     private func showNowPlaying(elapsed: TimeInterval, playing: Bool) {
         npc.show(song: song, elapsed: elapsed, duration: currentPlayer()?.duration ?? 0,
                  isPlaying: playing, artwork: vinylLabel.image)
@@ -563,9 +711,23 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             lab.textColor = on ? .white : UIColor.white.withAlphaComponent(0.35)
         }
         if lyricMode, idx < lyricLabels.count {
-            let lab = lyricLabels[idx]
-            let target = CGPoint(x: 0, y: lab.frame.minY - lyricScroll.bounds.height / 2 + lab.frame.height / 2)
-            lyricScroll.setContentOffset(target, animated: true)
+            scrollLyricToActive(animated: didInitialLyricScroll)
+            didInitialLyricScroll = true
+        }
+    }
+
+    /// 当前句滚到歌词区正中（label 在 stack 里，convert 到 scroll 的 content 坐标）
+    private func scrollLyricToActive(animated: Bool) {
+        guard activeIndex >= 0, activeIndex < lyricLabels.count else { return }
+        guard lyricScroll.bounds.height > 10 else { return }
+        lyricScroll.layoutIfNeeded()
+        let lab = lyricLabels[activeIndex]
+        let centerInScroll = lab.convert(CGPoint(x: lab.bounds.midX, y: lab.bounds.midY), to: lyricScroll)
+        let targetY = centerInScroll.y - lyricScroll.bounds.height / 2
+        let maxY = max(0, lyricScroll.contentSize.height - lyricScroll.bounds.height)
+        let clamped = max(0, min(maxY, targetY))
+        if abs(lyricScroll.contentOffset.y - clamped) > 0.5 {
+            lyricScroll.setContentOffset(CGPoint(x: 0, y: clamped), animated: animated)
         }
     }
     private func startVinylSpin() {
