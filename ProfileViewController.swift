@@ -16,7 +16,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         title = "我的"
         view.backgroundColor = Theme2.bgDeep
 
-        earbackSwitch.onTintColor = Theme2.violet
+        earbackSwitch.onTintColor = Theme.accent
         earbackSwitch.addTarget(self, action: #selector(earbackSwitchChanged), for: .valueChanged)
 
         table.dataSource = self
@@ -77,6 +77,17 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         }
     }
 
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        guard let h = view as? UITableViewHeaderFooterView else { return }
+        h.textLabel?.textColor = Theme2.textSecondary
+        h.detailTextLabel?.textColor = Theme2.textSecondary
+    }
+
+    func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        guard let f = view as? UITableViewHeaderFooterView else { return }
+        f.textLabel?.textColor = Theme2.textTertiary
+    }
+
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section) ?? .about {
         case .earback:
@@ -95,10 +106,12 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
         if sec == .earback && indexPath.row == 1 {
             volumeCell.onChange = { v in EarbackPrefs.volume = v }
+            Theme2.styleCell(volumeCell)
             return volumeCell
         }
 
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        Theme2.styleCell(cell)
         cell.accessoryView = nil
         cell.accessoryType = .none
         cell.selectionStyle = .none
@@ -131,7 +144,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
         case .skin:
             content.image = UIImage(systemName: "paintpalette")
-            content.imageProperties.tintColor = Theme2.violet
+            content.imageProperties.tintColor = Theme2.accent
             content.text = "主题换肤"
             content.secondaryText = SkinManager.current.rawValue + " · " + SkinManager.current.desc
             cell.accessoryType = .disclosureIndicator
