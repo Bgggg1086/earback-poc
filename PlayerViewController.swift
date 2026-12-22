@@ -1011,7 +1011,8 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
                 lyricRaw: currentLyricRaw,
                 lineStarts: lines.map { $0.time },
                 reverb: Double(wetOverride ?? FXPresetStore.selected.wet),
-                fxPresetId: FXPresetStore.selected.id)
+                fxPresetId: FXPresetStore.selected.id,
+                cover: song.cover.isEmpty ? nil : song.cover)
             RecordingStore.saveMeta(meta)
             // 边录边混音的成品轨：录完直接转 MP3（无需再离线 renderMix），失败时回退旧导出链
             if hadMixData {
