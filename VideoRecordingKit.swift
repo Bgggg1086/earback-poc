@@ -255,9 +255,10 @@ private enum CMSampleBufferUtils {
             customBlockSource: nil, offsetToData: 0, dataLength: byteCount,
             flags: CMBlockBufferFlags(), blockBufferOut: &block)
         guard blkStatus == kCMBlockBufferNoErr, let bb = block else { return nil }
-        let copyStatus = samples.withUnsafeBytes { raw in
-            CMBlockBufferReplaceDataBytes(with: raw.baseAddress, blockBuffer: bb,
-                                          offsetIntoDestination: 0, dataLength: byteCount)
+        let copyStatus: OSStatus = samples.withUnsafeBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress, byteCount > 0 else { return kCMBlockBufferNoErr }
+            return CMBlockBufferReplaceDataBytes(with: base, blockBuffer: bb,
+                                                 offsetIntoDestination: 0, dataLength: byteCount)
         }
         guard copyStatus == kCMBlockBufferNoErr else { return nil }
 
