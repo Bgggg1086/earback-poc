@@ -228,11 +228,9 @@ final class RemoteIOEngine {
     private func handle(frames: Int, ioData: UnsafeMutablePointer<AudioBufferList>?) {
         guard let ioData = ioData else { return }
         let bufCount = Int(ioData.pointee.mNumberBuffers)
-        // Xcode 27 / Swift 6.2: 用 withUnsafeMutablePointer 固定 mBuffers 地址，
-        // 避免把 &ioData.pointee.mBuffers 逃逸进 UnsafeMutableBufferPointer。
+        // Xcode 27 / Swift 6.2 临时指针限制：不能把 &ioData.pointee.mBuffers 直接存进 UnsafeMutableBufferPointer，
+        // 用 withUnsafeMutablePointer 包住整个作用域，bufs[bi] 访问连续的多路输出 buffer。
         withUnsafeMutablePointer(to: &ioData.pointee.mBuffers) { bufs in
-            let outBufs = UnsafeMutableBufferPointer(start: bufs, count: bufCount)
-
         if isMeasuring {
             // 输出参考序列，同时把同一时间窗的输入存进 capture
             for i in 0..<frames {
@@ -257,7 +255,7 @@ final class RemoteIOEngine {
 
         inputSamples.withUnsafeBufferPointer { inBuf in
             guard let inP = inBuf.baseAddress,
-                  let outP = outBufs[0].mData?.assumingMemoryBound(to: Float.self) else { return }
+                  let outP = bufs[0].mData?.assumingMemoryBound(to: Float.self) else { return }
             if useAdvancedDSP {
                 // 新链：mic -> 降噪->AGC->EQ->压缩->混响 -> 耳返
                 // 录音出口：默认录「降噪+AGC后的干净干声」（EQ/压缩/混响前，导出再套链避免重复混响）
@@ -314,18 +312,16 @@ final class RemoteIOEngine {
                     }
                 }
             }
-            }
         }
+        } // withUnsafeMutablePointer(to: &ioData.pointee.mBuffers)
         // 实时音高跟踪：喂原始麦克风样本（FX 前），不影响耳返输出
         pitchTracker?.feed(inputSamples, count: frames)
         // 双轨落盘：干轨（人声，供逐句重录）+ 成品轨（伴奏+人声，可直接分享）
-        // 注意：闭包内的 isRecordingNow/isMixRecordingNow 在此作用域不可见，需重新取值
-        let recordingNow = recorder?.isRecording == true
-        if recordingNow, let rec = recorder {
+        if isRecordingNow, let rec = recorder {
             let src = useAdvancedDSP ? recordBuf : inputSamples
             rec.write(src, count: frames)
         }
-        if recordingNow && mixRecorder?.isRecording == true, let mr = mixRecorder {
+        if isMixRecordingNow, let mr = mixRecorder {
             mr.write(mixBuf, count: frames)
         }
     }
