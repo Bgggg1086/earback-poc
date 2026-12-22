@@ -44,7 +44,9 @@
 #include "util.h"
 #include "fft.h"
 
+#if defined(HAVE_XMMINTRIN_H)
 #include "vector/lame_intrin.h"
+#endif
 
 
 
