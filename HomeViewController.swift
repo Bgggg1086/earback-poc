@@ -78,42 +78,45 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
     /// 改为多来源聚合 + 按歌手轮转限流，保证"最近热播"里各歌手均衡出现。
     private func loadData() {
         let sources: [MusicAPI.PlaylistKind] = [.hot, .extra, .variety, .netease, .lizhi, .mine]
-        let group = DispatchGroup()
         let lock = NSLock()
         var collected: [MusicAPI.PlaylistKind: [Song]] = [:]
-
+        // 每个来源独立回调：谁先回来就先用谁的结果刷新，任何一个失败/超时都不影响其他来源。
+        // 旧实现用 DispatchGroup.notify 等全部完成，只要一个请求卡住 20~60s，"最近热播"就一直转圈。
+        let refresh: () -> Void = { [weak self] in
+            var snapshot: [MusicAPI.PlaylistKind: [Song]] = [:]
+            lock.lock(); snapshot = collected; lock.unlock()
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                let mixed = Self.mixedHot(from: snapshot)
+                if !mixed.isEmpty { self.hotSongs = mixed }
+                // 每日推荐(0)/热歌榜(1) 都用混排结果，避免点进去清一色周杰伦
+                if self.playlists.indices.contains(0) { self.playlists[0].songs = self.hotSongs }
+                if self.playlists.indices.contains(1) { self.playlists[1].songs = self.hotSongs }
+                self.table.reloadData()
+            }
+        }
         for kind in sources {
-            group.enter()
             api.playlist(kind) { result in
-                defer { group.leave() }
-                if case .success(let list) = result {
+                if case .success(let list) = result, !list.isEmpty {
                     lock.lock(); collected[kind] = list; lock.unlock()
+                    refresh()
                 }
             }
         }
-        // 各歌单横滑卡片（周杰伦专题等）独立拉，保留专题语境
+        // 其余歌单横滑卡片（周杰伦专题 / 李志 / 网易云精选等）独立拉，保留专题语境
         for i in playlists.indices {
             let kind = playlists[i].kind
-            group.enter()
+            // 前两张已用混排结果，跳过网络请求
+            if i == 0 || i == 1 { continue }
             api.playlist(kind) { [weak self] result in
-                defer { group.leave() }
                 if case .success(let list) = result {
-                    lock.lock()
                     let top = Array(list.prefix(60))
-                    lock.unlock()
                     DispatchQueue.main.async {
                         guard let self = self else { return }
                         if i < self.playlists.count { self.playlists[i].songs = top }
                     }
                 }
             }
-        }
-        group.notify(queue: .main) { [weak self] in
-            guard let self = self else { return }
-            self.hotSongs = Self.mixedHot(from: collected)
-            // "每日推荐"（第 0 张卡）也用混排结果，避免点进去仍是清一色周杰伦
-            if self.playlists.indices.contains(0) { self.playlists[0].songs = self.hotSongs }
-            self.table.reloadData()
         }
     }
 
