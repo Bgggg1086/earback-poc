@@ -96,7 +96,7 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         super.viewDidLoad()
         title = "逐句编辑"
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         reverbWet = Float(meta.reverb ?? 0)
         hasMix = FileManager.default.fileExists(atPath: RecordingStore.mixURL(takeId: meta.takeId).path)
         setupLyric()
@@ -118,7 +118,7 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         table.delegate = self
         table.register(LineEditorCell.self, forCellReuseIdentifier: "line")
         table.register(UITableViewCell.self, forCellReuseIdentifier: "hint")
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = Theme2.bgDeep
         table.rowHeight = UITableView.automaticDimension
         table.estimatedRowHeight = 56
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
