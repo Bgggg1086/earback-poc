@@ -1,5 +1,8 @@
 import Foundation
 import AVFoundation
+import AudioToolbox
+import CoreMedia
+import CoreVideo
 import UIKit
 
 // ============================================================================
@@ -161,16 +164,24 @@ final class VideoRecordingSession: NSObject {
             try vTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: srcV, at: .zero)
             try aTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: srcA, at: .zero)
         } catch { completion(nil); return }
-        // 视频图层方向对齐
-        let inst = AVMutableVideoCompositionInstruction()
-        inst.timeRange = CMTimeRange(start: .zero, duration: duration)
-        let li = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
-        inst.layerInstructions = [li]
-        let vc = AVMutableVideoComposition()
-        vc.instructions = [inst]
-        vc.frameDuration = CMTime(value: 1, timescale: 30)
-        vc.renderSize = srcV.naturalSize
-        exportComposition(mix, videoComposition: vc, completion: completion)
+        // 视频图层方向对齐：按源视频 preferredTransform 构造 videoComposition（AVMutableComposition 没有 layers 属性）
+        let transform = srcV.preferredTransform
+        let transformed = srcV.naturalSize.applying(transform)
+        let renderSize = CGSize(width: abs(transformed.width), height: abs(transformed.height))
+        if renderSize.width > 0, renderSize.height > 0 {
+            let vc = AVMutableVideoComposition()
+            vc.frameDuration = CMTime(value: 1, timescale: 30)
+            vc.renderSize = renderSize
+            let inst = AVMutableVideoCompositionInstruction()
+            inst.timeRange = CMTimeRange(start: .zero, duration: duration)
+            let li = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
+            li.setTransform(transform, at: .zero)
+            inst.layerInstructions = [li]
+            vc.instructions = [inst]
+            exportComposition(mix, videoComposition: vc, completion: completion)
+        } else {
+            exportComposition(mix, videoComposition: nil, completion: completion)
+        }
     }
 
     private func exportComposition(_ composition: AVMutableComposition,
@@ -237,15 +248,18 @@ private enum CMSampleBufferUtils {
 
         let byteCount = samples.count * MemoryLayout<Float>.size
         var block: CMBlockBuffer?
-        var samplesCopy = samples
-        let blkStatus = samplesCopy.withUnsafeMutableBytes { raw in
-            CMBlockBufferCreateWithMemoryBlock(
-                allocator: nil, memoryBlock: raw.baseAddress,
-                blockLength: byteCount, blockAllocator: kCFAllocatorNull,
-                customBlockSource: nil, offsetToData: 0, dataLength: byteCount,
-                flags: CMBlockBufferFlags(), blockBufferOut: &block)
+        // 由 CMBlockBuffer 自己分配并持有内存（不能借用临时数组指针：闭包返回后内存即失效）
+        let blkStatus = CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault, memoryBlock: nil,
+            blockLength: byteCount, blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil, offsetToData: 0, dataLength: byteCount,
+            flags: CMBlockBufferFlags(), blockBufferOut: &block)
+        guard blkStatus == kCMBlockBufferNoErr, let bb = block else { return nil }
+        let copyStatus = samples.withUnsafeBytes { raw in
+            CMBlockBufferReplaceDataBytes(with: raw.baseAddress, blockBuffer: bb,
+                                          offsetIntoDestination: 0, dataLength: byteCount)
         }
-        guard blkStatus == noErr, let bb = block else { return nil }
+        guard copyStatus == kCMBlockBufferNoErr else { return nil }
 
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: Int32(sampleRate)),
