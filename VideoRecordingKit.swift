@@ -45,13 +45,13 @@ final class VideoRecordingSession: NSObject {
     static func requestPermissions(completion: @escaping (Bool) -> Void) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            AudioTools.requestMic { micOK in
+            AudioIO.requestMic { micOK in
                 completion(micOK)
             }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { ok in
                 DispatchQueue.main.async {
-                    if ok { AudioTools.requestMic { completion($0) } }
+                    if ok { AudioIO.requestMic { completion($0) } }
                     else { completion(false) }
                 }
             }
@@ -162,19 +162,15 @@ final class VideoRecordingSession: NSObject {
             try aTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: srcA, at: .zero)
         } catch { completion(nil); return }
         // 视频图层方向对齐
-        if let layer = mix.layers.first as? AVMutableCompositionLayer {
-            let inst = AVMutableVideoCompositionInstruction()
-            inst.timeRange = CMTimeRange(start: .zero, duration: duration)
-            let li = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
-            inst.layerInstructions = [li]
-            let vc = AVMutableVideoComposition()
-            vc.instructions = [inst]
-            vc.frameDuration = CMTime(value: 1, timescale: 30)
-            vc.renderSize = srcV.naturalSize
-            exportComposition(mix, videoComposition: vc, completion: completion)
-        } else {
-            exportComposition(mix, videoComposition: nil, completion: completion)
-        }
+        let inst = AVMutableVideoCompositionInstruction()
+        inst.timeRange = CMTimeRange(start: .zero, duration: duration)
+        let li = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
+        inst.layerInstructions = [li]
+        let vc = AVMutableVideoComposition()
+        vc.instructions = [inst]
+        vc.frameDuration = CMTime(value: 1, timescale: 30)
+        vc.renderSize = srcV.naturalSize
+        exportComposition(mix, videoComposition: vc, completion: completion)
     }
 
     private func exportComposition(_ composition: AVMutableComposition,
@@ -247,7 +243,7 @@ private enum CMSampleBufferUtils {
                 allocator: nil, memoryBlock: raw.baseAddress,
                 blockLength: byteCount, blockAllocator: kCFAllocatorNull,
                 customBlockSource: nil, offsetToData: 0, dataLength: byteCount,
-                flags: [], blockBufferOut: &block)
+                flags: CMBlockBufferFlags(), blockBufferOut: &block)
         }
         guard blkStatus == noErr, let bb = block else { return nil }
 
@@ -265,7 +261,7 @@ private enum CMSampleBufferUtils {
 }
 
 // MARK: - 麦克风权限（复用现有方法；若项目已有同名实现可删除此处）
-extension AudioTools {
+extension AudioIO {
     static func requestMic(completion: @escaping (Bool) -> Void) {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: completion(true)

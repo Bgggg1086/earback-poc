@@ -135,10 +135,10 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
             return c
         case .hotHeader:
             let c = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
-            var cfg = UIListContentConfiguration.plainHeaderFooter()
+            var cfg = UIListContentConfiguration.cell()
             cfg.text = "最近热播"
             cfg.textProperties.color = Theme2.textPrimary
-            cfg.textProperties.font = .systemFont(ofSize: 18, weight: .semibold)
+            cfg.textProperties.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
             c.contentConfiguration = cfg
             c.selectionStyle = .none
             c.backgroundColor = .clear
@@ -419,60 +419,4 @@ private final class SongRowView: UIView {
     }
     @objc private func playT() { onPlay?() }
     @objc private func singT() { onSing?() }
-}
-
-// MARK: - 歌单详情（点横滑卡片进入）
-final class PlaylistDetailViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
-    private let titleText: String
-    private var songs: [Song]
-    private let table = UITableView(frame: .zero, style: .plain)
-
-    init(title: String, songs: [Song]) {
-        self.titleText = title
-        self.songs = songs
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = titleText
-        view.backgroundColor = Theme2.bgDeep
-        table.dataSource = self; table.delegate = self
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "s")
-        table.backgroundColor = .clear
-        table.rowHeight = 60
-        table.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(table)
-        NSLayoutConstraint.activate([
-            table.topAnchor.constraint(equalTo: view.topAnchor),
-            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
-        if songs.isEmpty {
-            let l = UILabel()
-            l.text = "加载中或暂无歌曲"
-            l.textColor = Theme2.textSecondary
-            l.textAlignment = .center
-            l.frame = CGRect(x: 0, y: 120, width: view.bounds.width, height: 40)
-            view.addSubview(l)
-        }
-    }
-    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { songs.count }
-    func tableView(_ t: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let c = t.dequeueReusableCell(withIdentifier: "s", for: ip)
-        let s = songs[ip.row]
-        var cfg = UIListContentConfiguration.subtitleCell()
-        cfg.text = s.title; cfg.secondaryText = s.artist
-        cfg.textProperties.color = Theme2.textPrimary
-        cfg.secondaryTextProperties.color = Theme2.textSecondary
-        c.contentConfiguration = cfg
-        c.backgroundColor = .clear
-        return c
-    }
-    func tableView(_ t: UITableView, didSelectRowAt ip: IndexPath) {
-        t.deselectRow(at: ip, animated: true)
-        navigationController?.pushViewController(ListeningViewController(song: songs[ip.row], queue: songs), animated: true)
-    }
 }

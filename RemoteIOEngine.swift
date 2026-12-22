@@ -319,11 +319,13 @@ final class RemoteIOEngine {
         // 实时音高跟踪：喂原始麦克风样本（FX 前），不影响耳返输出
         pitchTracker?.feed(inputSamples, count: frames)
         // 双轨落盘：干轨（人声，供逐句重录）+ 成品轨（伴奏+人声，可直接分享）
-        if isRecordingNow, let rec = recorder {
+        // 注意：闭包内的 isRecordingNow/isMixRecordingNow 在此作用域不可见，需重新取值
+        let recordingNow = recorder?.isRecording == true
+        if recordingNow, let rec = recorder {
             let src = useAdvancedDSP ? recordBuf : inputSamples
             rec.write(src, count: frames)
         }
-        if isMixRecordingNow, let mr = mixRecorder {
+        if recordingNow && mixRecorder?.isRecording == true, let mr = mixRecorder {
             mr.write(mixBuf, count: frames)
         }
     }

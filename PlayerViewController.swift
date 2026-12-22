@@ -1016,7 +1016,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             // 边录边混音的成品轨：录完直接转 MP3（无需再离线 renderMix），失败时回退旧导出链
             if hadMixData {
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    guard let self = self, let tid = tid else { return }
+                    guard let self = self else { return }
                     if RecordingStore.exportLiveMixToMP3(takeId: tid) == nil {
                         // 成品轨不可用时，用干轨 + 伴奏离线渲染兜底
                         let vocal = RecordingStore.readWorkVocal(takeId: tid) ?? []

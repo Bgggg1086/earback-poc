@@ -334,7 +334,7 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
     }
 
     @objc private func tabChanged() {
-        if tabSwitch.selectedIndex == 1 {
+        if tabSwitch.selectedSegmentIndex == 1 {
             // AI 调音 Tab：自动请求智能音效
             aiBeautyTapped()
         }

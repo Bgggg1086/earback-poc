@@ -427,7 +427,8 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
             stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -20)
         ])
-        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "保存", style: .done) { [weak self] in
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "保存", style: .done, target: nil, action: nil)
+        vc.navigationItem.rightBarButtonItem?.primaryAction = UIAction(title: "保存") { [weak self] _ in
             guard let self = self else { return }
             var m = take
             let t = titleTF.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

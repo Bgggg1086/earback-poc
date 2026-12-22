@@ -131,7 +131,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
         case .skin:
             content.image = UIImage(systemName: "paintpalette")
-            content.imageProperties.tintColor = Theme2.accent
+            content.imageProperties.tintColor = Theme2.violet
             content.text = "主题换肤"
             content.secondaryText = SkinManager.current.rawValue + " · " + SkinManager.current.desc
             cell.accessoryType = .disclosureIndicator
