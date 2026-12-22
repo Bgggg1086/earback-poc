@@ -133,6 +133,8 @@ struct TakeMeta: Codable {
     var reverb: Double? = nil
     /// 录唱时使用的返听音效预设 id（导出时复现同一套 FX 链）
     var fxPresetId: String? = nil
+    /// 录唱时该歌曲的专辑封面直链（部分歌单带 cover；空则已录页走首字占位）
+    var cover: String? = nil
 
     // MARK: - 用户可编辑的作品信息（已录页右上角 ✎ 编辑）
     /// 作品自定义标题（nil = 用 song.title 默认）
