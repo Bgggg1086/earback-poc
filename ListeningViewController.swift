@@ -7,6 +7,10 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
 
     private let song: Song
     private var queue: [Song] = []
+    /// 歌单页进入时开启：某首歌服务端无资源时自动跳到下一首可播的
+    private var autoSkipOnFailure = false
+    /// 本次自动跳过的次数，防止整张歌单都不可播时无限重建页面
+    private var skipAttempts = 0
 
     private let api = MusicAPI()
     private let media = MediaStore.shared
@@ -72,9 +76,11 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private let downChevron = UIImageView()
     private let refreshBtn = UIButton(type: .system)
 
-    init(song: Song, queue: [Song] = []) {
+    init(song: Song, queue: [Song] = [], autoSkipOnFailure: Bool = false, skipAttempts: Int = 0) {
         self.song = song
         self.queue = queue.isEmpty ? [song] : queue
+        self.autoSkipOnFailure = autoSkipOnFailure
+        self.skipAttempts = skipAttempts
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -167,9 +173,11 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         view.addSubview(vinyl)
 
         vinylLabel.contentMode = .scaleAspectFill
-        vinylLabel.layer.cornerRadius = 92
+        vinylLabel.layer.cornerRadius = 86
         vinylLabel.clipsToBounds = true
-        vinylLabel.backgroundColor = Theme2.Player.mid
+        // 无封面时保持透明，露出纯黑胶纹理，不显示首字占位图
+        vinylLabel.backgroundColor = .clear
+        vinylLabel.image = nil
         vinylLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(vinylLabel)
         // 黑胶可点：歌词模式下点黑胶切回唱片视图，唱片模式下点黑胶切到歌词
@@ -212,14 +220,15 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         tagLabel.textAlignment = .center
 
         titleLabel.text = song.title
-        titleLabel.font = .systemFont(ofSize: 22, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 21, weight: .semibold)
         titleLabel.textColor = .white
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 2
+        titleLabel.lineBreakMode = .byWordWrapping
         titleLabel.isUserInteractionEnabled = true
         titleLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleLyric)))
 
-        artistLabel.text = song.artist
+        artistLabel.text = song.artist.isEmpty ? "Melody" : song.artist
         artistLabel.font = .systemFont(ofSize: 13, weight: .regular)
         artistLabel.textColor = Theme2.Player.sub
         artistLabel.textAlignment = .center
@@ -344,31 +353,34 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             refreshBtn.topAnchor.constraint(equalTo: H.topAnchor, constant: 6),
             refreshBtn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
-            loadingLabel.topAnchor.constraint(equalTo: H.topAnchor, constant: 38),
+            // 歌名 + 歌手移到顶部居中完整显示（原来在黑胶下方，被 numberOfLines 压缩成半行）
+            titleLabel.topAnchor.constraint(equalTo: topTitle.bottomAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 40),
+            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -40),
+            artistLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
+            artistLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+
+            loadingLabel.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 8),
             loadingLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            tonearm.topAnchor.constraint(equalTo: H.topAnchor, constant: 26),
+            tonearm.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 24),
             tonearm.centerXAnchor.constraint(equalTo: view.centerXAnchor, constant: -46),
             tonearm.widthAnchor.constraint(equalToConstant: 40), tonearm.heightAnchor.constraint(equalToConstant: 110),
 
-            vinyl.topAnchor.constraint(equalTo: H.topAnchor, constant: 46),
+            vinyl.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 42),
             vinyl.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            vinyl.widthAnchor.constraint(equalToConstant: 300), vinyl.heightAnchor.constraint(equalToConstant: 300),
+            vinyl.widthAnchor.constraint(equalToConstant: 280), vinyl.heightAnchor.constraint(equalToConstant: 280),
             vinylLabel.centerXAnchor.constraint(equalTo: vinyl.centerXAnchor),
             vinylLabel.centerYAnchor.constraint(equalTo: vinyl.centerYAnchor),
-            vinylLabel.widthAnchor.constraint(equalToConstant: 184), vinylLabel.heightAnchor.constraint(equalToConstant: 184),
+            vinylLabel.widthAnchor.constraint(equalToConstant: 172), vinylLabel.heightAnchor.constraint(equalToConstant: 172),
 
-            tagLabel.topAnchor.constraint(equalTo: vinyl.bottomAnchor, constant: 14),
+            tagLabel.topAnchor.constraint(equalTo: vinyl.bottomAnchor, constant: 12),
             tagLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            titleLabel.topAnchor.constraint(equalTo: tagLabel.bottomAnchor, constant: 10),
-            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 30),
-            titleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -30),
-            artistLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            artistLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            actions.topAnchor.constraint(equalTo: artistLabel.bottomAnchor, constant: 14),
+            actions.topAnchor.constraint(equalTo: tagLabel.bottomAnchor, constant: 14),
             actions.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 
-            lyricScroll.topAnchor.constraint(equalTo: H.topAnchor, constant: 64),
+            // 歌词区从黑胶顶部开始，避开顶部歌名/歌手，保证标题始终可见
+            lyricScroll.topAnchor.constraint(equalTo: vinyl.topAnchor),
             lyricScroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             lyricScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             lyricScroll.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -70),
@@ -445,8 +457,13 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
                     self.loadingLabel.isHidden = true
                     switch result {
                     case .failure(let err):
-                        self.loadingLabel.isHidden = false
-                        self.loadingLabel.text = "加载失败：\(err.localizedDescription)"
+                        // 歌单模式：这首歌服务端无资源，自动跳到下一首可播的（最多尝试整张歌单）
+                        if self.autoSkipOnFailure, self.skipAttempts < self.queue.count {
+                            self.advanceOnFailure()
+                        } else {
+                            self.loadingLabel.isHidden = false
+                            self.loadingLabel.text = "这首歌暂时无法播放：\(err.localizedDescription)"
+                        }
                     case .success(let ps):
                         self.source = ps.sources
                         self.lines = LRC.parse(ps.sources.lyric)
@@ -460,33 +477,56 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             }
     }
 
-    /// 加载真实专辑封面：先向服务端查 /api/play 的 cover 字段，再取图并更新黑胶中心与氛围光。
-    /// 取不到（部分老歌无封面）时回退到带首字的渐变占位图，保证界面不空。
+    /// 加载真实专辑封面：优先用歌单自带的 cover 直链，其次向服务端 /api/play 查询。
+    /// 取不到封面时不显示首字占位图，中间保持纯黑胶纹理（用户不希望看到单个首字）。
     private func loadRealCover(ps: PreparedSong) {
         let token = loadToken
-        api.coverURL(title: self.song.title, artist: self.song.artist, songId: self.song.id) { [weak self] raw in
+        // 优先用歌曲自带的封面直链（extra/netease/mine 歌单带 cover）
+        let direct = song.cover.isEmpty ? nil : song.cover
+        let applyImage: (UIImage) -> Void = { [weak self] img in
             guard let self = self, token == self.loadToken else { return }
-            let full: String? = raw.map { r in
-                if r.hasPrefix("http") { return r }
-                return ServerConfig.base + (r.hasPrefix("/") ? r : "/" + r)
+            DispatchQueue.main.async {
+                self.coverImage.image = img
+                self.vinylLabel.image = img
+                self.glow.backgroundColor = img.averageColor()?.withAlphaComponent(0.18)
+                self.showNowPlaying(elapsed: self.currentPlayer()?.currentTime ?? 0,
+                                    playing: self.currentPlayer()?.isPlaying ?? false)
             }
-            self.npc.artwork(for: self.song, remoteURL: full) { [weak self] img in
-                guard let self = self, token == self.loadToken, let img = img else { return }
-                DispatchQueue.main.async {
-                    self.coverImage.image = img
-                    self.vinylLabel.image = img
-                    self.glow.backgroundColor = img.averageColor()?.withAlphaComponent(0.18)
-                    // 锁屏/车机封面同步刷新
-                    self.showNowPlaying(elapsed: self.currentPlayer()?.currentTime ?? 0,
-                                        playing: self.currentPlayer()?.isPlaying ?? false)
-                }
-            }
+        }
+        if let direct = direct, let url = URL(string: direct.hasPrefix("http") ? direct : ServerConfig.base + direct) {
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let d = data, let img = UIImage(data: d) else { return }
+                applyImage(img)
+            }.resume()
+            return
+        }
+        api.coverURL(title: self.song.title, artist: self.song.artist, songId: self.song.id) { [weak self] raw in
+            guard let self = self, token == self.loadToken, let raw = raw, !raw.isEmpty else { return }
+            let full = raw.hasPrefix("http") ? raw : ServerConfig.base + (raw.hasPrefix("/") ? raw : "/" + raw)
+            guard let url = URL(string: full) else { return }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let d = data, let img = UIImage(data: d) else { return }
+                applyImage(img)
+            }.resume()
         }
     }
 
     private func buildLyrics() {
         lyricLabels.removeAll()
         lyricStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if lines.isEmpty {
+            // 服务端部分歌曲（如李志、Live 现场）没有逐句歌词，给出友好提示而不是空白
+            let tip = UILabel()
+            tip.text = "这首歌暂无逐句歌词\n\n先专心听歌吧 ♫"
+            tip.font = .systemFont(ofSize: 15, weight: .regular)
+            tip.textColor = UIColor.white.withAlphaComponent(0.5)
+            tip.textAlignment = .center
+            tip.numberOfLines = 0
+            lyricStack.addArrangedSubview(tip)
+            activeIndex = -1
+            didInitialLyricScroll = false
+            return
+        }
         for (i, l) in lines.enumerated() {
             let lab = UILabel()
             lab.text = l.text
@@ -610,7 +650,27 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         showShortToast("已经是最后一首")
     }
     private func switchTo(_ s: Song) {
-        let vc = ListeningViewController(song: s, queue: queue)
+        let vc = ListeningViewController(song: s, queue: queue, autoSkipOnFailure: autoSkipOnFailure)
+        navigationController?.setViewControllers(
+            (navigationController?.viewControllers.filter { !($0 is ListeningViewController) } ?? []) + [vc], animated: false)
+    }
+
+    /// 服务端无资源时，按顺序跳到下一首歌继续尝试（自动跳过不可播的歌）
+    private func advanceOnFailure() {
+        guard let i = queue.firstIndex(where: { $0.id == song.id }) else {
+            if let first = queue.first {
+                let vc = ListeningViewController(song: first, queue: queue,
+                                                 autoSkipOnFailure: true, skipAttempts: skipAttempts + 1)
+                replaceWith(vc)
+            }
+            return
+        }
+        let nextIndex = (i + 1) % queue.count
+        let vc = ListeningViewController(song: queue[nextIndex], queue: queue,
+                                         autoSkipOnFailure: true, skipAttempts: skipAttempts + 1)
+        replaceWith(vc)
+    }
+    private func replaceWith(_ vc: ListeningViewController) {
         navigationController?.setViewControllers(
             (navigationController?.viewControllers.filter { !($0 is ListeningViewController) } ?? []) + [vc], animated: false)
     }
