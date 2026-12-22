@@ -66,7 +66,7 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         super.viewDidLoad()
         title = "编辑录音"
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         buildFXItems()
         buildUI()
         loadConfigFromMeta()
@@ -108,22 +108,22 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
     private func buildUI() {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
+        // bottom 约束在 toolBar 加入层级后统一绑定，避免引用尚未加入层级的视图
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: toolBar.topAnchor)
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
 
         // 作品信息卡
-        infoView.backgroundColor = .secondarySystemGroupedBackground
+        infoView.backgroundColor = Theme2.bgCard
         infoView.layer.cornerRadius = 14
         infoView.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(infoView)
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         titleLabel.text = meta.displayTitle
         noteLabel.font = .systemFont(ofSize: 12)
-        noteLabel.textColor = .secondaryLabel
+        noteLabel.textColor = Theme2.textSecondary
         noteLabel.numberOfLines = 2
         noteLabel.text = meta.note ?? "点右上角 ✎ 添加作品说明 / 标签"
         let infoStack = UIStackView(arrangedSubviews: [titleLabel, noteLabel])
@@ -206,7 +206,7 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         ])
 
         statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabel
+        statusLabel.textColor = Theme2.textSecondary
         statusLabel.numberOfLines = 3
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(statusLabel)
@@ -218,14 +218,16 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         ])
 
         // 底部工具条（固定）
-        toolBar.backgroundColor = .secondarySystemGroupedBackground
+        toolBar.backgroundColor = Theme2.bgCard
         toolBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolBar)
         NSLayoutConstraint.activate([
             toolBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             toolBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             toolBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            toolBar.heightAnchor.constraint(equalToConstant: 132)
+            toolBar.heightAnchor.constraint(equalToConstant: 132),
+            // 覆盖上面临时的 safeArea 约束，让 scroll 内容不被工具条遮挡
+            scroll.bottomAnchor.constraint(equalTo: toolBar.topAnchor)
         ])
         let tools: [(String, String, Selector)] = [
             ("✦", "AI美音", #selector(aiBeautyTapped)),
@@ -279,7 +281,7 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         lb.text = label
         lb.font = .systemFont(ofSize: 13)
         lb.widthAnchor.constraint(equalToConstant: 66).isActive = true
-        lb.textColor = .label
+        lb.textColor = Theme2.textPrimary
         lb.translatesAutoresizingMaskIntoConstraints = false
         slider.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(lb); row.addSubview(slider)
@@ -475,13 +477,13 @@ private final class FXCell: UICollectionViewCell {
     private let sub = UILabel()
     override init(frame: CGRect) {
         super.init(frame: frame)
-        contentView.backgroundColor = .secondarySystemGroupedBackground
+        contentView.backgroundColor = Theme2.bgElev
         contentView.layer.cornerRadius = 12
         title.font = .systemFont(ofSize: 12, weight: .semibold)
         title.textAlignment = .center
         title.numberOfLines = 2
         sub.font = .systemFont(ofSize: 9)
-        sub.textColor = .secondaryLabel
+        sub.textColor = Theme2.textTertiary
         sub.textAlignment = .center
         let st = UIStackView(arrangedSubviews: [title, sub])
         st.axis = .vertical
@@ -501,6 +503,6 @@ private final class FXCell: UICollectionViewCell {
         sub.text = s
         contentView.layer.borderWidth = selected ? 2 : 0
         contentView.layer.borderColor = selected ? Theme.accent.cgColor : UIColor.clear.cgColor
-        title.textColor = selected ? Theme.accent : .label
+        title.textColor = selected ? Theme.accent : Theme2.textPrimary
     }
 }
