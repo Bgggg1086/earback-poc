@@ -30,6 +30,7 @@ final class MediaStore {
     private struct StoredMeta: Codable {
         var sources: SongSources
         var lastUsed: Double
+        var pinned: Bool = false   // 用户主动下载到「本地音乐」：LRU 不淘汰
     }
 
     private final class Job {
@@ -336,9 +337,59 @@ final class MediaStore {
         guard total > Self.maxBytes else { return }
         entries.sort { $0.2 < $1.2 }
         for e in entries where total > Self.maxBytes {
-            if jobs[e.0.lastPathComponent] != nil { continue }
+            let k = e.0.lastPathComponent
+            if jobs[k] != nil { continue }
+            // pinned（用户主动存到本地音乐）永不自动淘汰
+            if readMeta(key: k)?.pinned == true { continue }
             try? fm.removeItem(at: e.0)
             total -= e.1
+        }
+    }
+
+    // MARK: - 本地音乐（pinned）管理
+
+    /// 标记/取消「本地音乐」：pinned 后 LRU 不淘汰；取消后恢复可被自动清理
+    func setPinned(song: Song, _ pinned: Bool) {
+        let k = key(for: song)
+        q.async { [weak self] in
+            guard let self = self, var m = self.readMeta(key: k) else { return }
+            m.pinned = pinned
+            m.lastUsed = Date().timeIntervalSince1970
+            self.writeMeta(key: k, meta: m)
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .mediaCacheChanged, object: nil)
+            }
+        }
+    }
+
+    func isPinned(song: Song) -> Bool {
+        readMeta(key: key(for: song))?.pinned == true
+    }
+
+    /// 列出所有 pinned 本地歌曲（从 meta 还原 Song）
+    func pinnedSongs() -> [Song] {
+        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        var out: [Song] = []
+        for d in dirs where d.hasDirectoryPath {
+            guard let m = readMeta(key: d.lastPathComponent), m.pinned else { continue }
+            let hasAcc = fm.fileExists(atPath: d.appendingPathComponent("acc.mp3").path)
+            let hasOrig = fm.fileExists(atPath: d.appendingPathComponent("orig.mp3").path)
+            guard hasAcc || hasOrig else { continue }
+            out.append(m.sources.asSong)
+        }
+        return out
+    }
+
+    /// 只删本地缓存文件（列表条目保留，可重新下载）
+    func removeLocal(song: Song) {
+        let k = key(for: song)
+        q.async { [weak self] in
+            guard let self = self else { return }
+            if let job = self.jobs[k] { job.downloaders.forEach { $0.cancel(); self.jobs.removeValue(forKey: k) } }
+            try? self.fm.removeItem(at: self.dir(key: k))
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .mediaCacheChanged, object: nil)
+            }
         }
     }
 

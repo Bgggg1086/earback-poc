@@ -9,7 +9,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
     private var lastSong: Song?
 
-    private enum Section: Int, CaseIterable { case earback, recent, server, cache, about }
+    private enum Section: Int, CaseIterable { case library, earback, recent, server, cache, about }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -55,6 +55,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section) ?? .about {
+        case .library: return 3
         case .earback: return 2
         case .recent: return 1
         case .server: return 1
@@ -65,6 +66,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section) ?? .about {
+        case .library: return "音乐库"
         case .earback: return "耳返"
         case .recent: return "最近开唱"
         case .server: return "音乐服务"
@@ -104,6 +106,27 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         content.secondaryTextProperties.color = .secondaryLabel
 
         switch sec {
+        case .library:
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            switch indexPath.row {
+            case 0:
+                content.image = UIImage(systemName: "internaldrive")
+                content.imageProperties.tintColor = Theme.accent
+                content.text = "本地音乐"
+                content.secondaryText = "\(MediaStore.shared.pinnedSongs().count) 首 · 离线可听可唱"
+            case 1:
+                content.image = UIImage(systemName: "music.note.list")
+                content.imageProperties.tintColor = Theme.accent
+                content.text = "我的歌单"
+                content.secondaryText = "\(FavStore.shared.playlists.count) 张歌单"
+            default:
+                content.image = UIImage(systemName: "heart.fill")
+                content.imageProperties.tintColor = .systemRed
+                content.text = "我喜欢的"
+                content.secondaryText = "\(FavStore.shared.favs.count) 首"
+            }
+
         case .earback:
             content.text = "默认开启耳返"
             content.secondaryText = nil
@@ -168,6 +191,16 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         tableView.deselectRow(at: indexPath, animated: true)
         let sec = Section(rawValue: indexPath.section) ?? .about
         switch sec {
+        case .library:
+            switch indexPath.row {
+            case 0:
+                navigationController?.pushViewController(LocalMusicViewController(), animated: true)
+            case 1:
+                navigationController?.pushViewController(PlaylistViewController(), animated: true)
+            default:
+                let vc = PlaylistDetailViewController(title: "我喜欢的", songs: FavStore.shared.favs)
+                navigationController?.pushViewController(vc, animated: true)
+            }
         case .recent:
             if let s = lastSong {
                 navigationController?.pushViewController(PlayerViewController(song: s), animated: true)

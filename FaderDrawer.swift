@@ -7,6 +7,10 @@ final class FaderDrawerViewController: UIViewController {
     var onWet: ((Float) -> Void)?
     var onEarVol: ((Float) -> Void)?
     var onAccVol: ((Float) -> Void)?
+    /// T2-4 升降调：半音数 -6...+6；录制中回调为 nil（Player 端禁用）
+    var onKeyChange: ((Int) -> Void)?
+    private let keySegment = UISegmentedControl(items: ["-2", "-1", "原调", "+1", "+2"])
+    private var keyValues = [-2, -1, 0, 1, 2]
 
     private var presetButtons: [UIButton] = []
     private let wetSlider = UISlider()
@@ -110,6 +114,24 @@ final class FaderDrawerViewController: UIViewController {
                                               min: 0, max: EarbackPrefs.maxVolume, value: EarbackPrefs.volume, action: #selector(earChanged)))
         root.addArrangedSubview(makeSliderRow("伴奏音量", slider: accSlider, valueLabel: accValueLabel,
                                               min: 0, max: 1, value: MixPrefs.accVol, action: #selector(accChanged)))
+
+        // T2-4 升降调
+        let keyTitle = UILabel()
+        keyTitle.text = "升降调"
+        keyTitle.font = .systemFont(ofSize: 14, weight: .medium)
+        keyTitle.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        keySegment.selectedSegmentIndex = 2
+        keySegment.addTarget(self, action: #selector(keyChanged(_:)), for: .valueChanged)
+        let keyRow = UIStackView(arrangedSubviews: [keyTitle, keySegment])
+        keyRow.axis = .horizontal
+        keyRow.spacing = 8
+        keyRow.alignment = .center
+        root.addArrangedSubview(keyRow)
+    }
+
+    @objc private func keyChanged(_ seg: UISegmentedControl) {
+        guard seg.selectedSegmentIndex >= 0, seg.selectedSegmentIndex < keyValues.count else { return }
+        onKeyChange?(keyValues[seg.selectedSegmentIndex])
     }
 
     private func makeSliderRow(_ title: String, slider: UISlider, valueLabel: UILabel,

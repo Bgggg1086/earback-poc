@@ -50,6 +50,17 @@
 		B01000000000000000000018 /* vbrquantize.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000018 /* vbrquantize.c */; };
 		B01000000000000000000019 /* version.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000019 /* version.c */; };
 		A01000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000007 /* Assets.xcassets */; };
+		D01000000000000000000001 /* PlaybackQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000001 /* PlaybackQueue.swift */; };
+		D01000000000000000000002 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000002 /* AudioSessionManager.swift */; };
+		D01000000000000000000003 /* NowPlayingCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000003 /* NowPlayingCenter.swift */; };
+		D01000000000000000000004 /* Theme2.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000004 /* Theme2.swift */; };
+		D01000000000000000000005 /* FavStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000005 /* FavStore.swift */; };
+		D01000000000000000000006 /* ListeningViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000006 /* ListeningViewController.swift */; };
+		D01000000000000000000007 /* LocalMusicViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000007 /* LocalMusicViewController.swift */; };
+		D01000000000000000000008 /* DrivingModeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000008 /* DrivingModeViewController.swift */; };
+		D01000000000000000000009 /* PlaylistViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000009 /* PlaylistViewController.swift */; };
+		D0100000000000000000000A /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0200000000000000000000A /* LiveActivityAttributes.swift */; };
+		D0100000000000000000000B /* LiveActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0200000000000000000000B /* LiveActivityBridge.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -97,6 +108,17 @@
 		B02000000000000000000018 /* vbrquantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/vbrquantize.c"; sourceTree = "<group>"; };
 		B02000000000000000000019 /* version.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/version.c"; sourceTree = "<group>"; };
 		A02000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D02000000000000000000001 /* PlaybackQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueue.swift; sourceTree = "<group>"; };
+		D02000000000000000000002 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
+		D02000000000000000000003 /* NowPlayingCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingCenter.swift; sourceTree = "<group>"; };
+		D02000000000000000000004 /* Theme2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme2.swift; sourceTree = "<group>"; };
+		D02000000000000000000005 /* FavStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavStore.swift; sourceTree = "<group>"; };
+		D02000000000000000000006 /* ListeningViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningViewController.swift; sourceTree = "<group>"; };
+		D02000000000000000000007 /* LocalMusicViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMusicViewController.swift; sourceTree = "<group>"; };
+		D02000000000000000000008 /* DrivingModeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrivingModeViewController.swift; sourceTree = "<group>"; };
+		D02000000000000000000009 /* PlaylistViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistViewController.swift; sourceTree = "<group>"; };
+		D0200000000000000000000A /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityAttributes.swift; sourceTree = "<group>"; };
+		D0200000000000000000000B /* LiveActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,6 +185,17 @@
 				B02000000000000000000017 /* util.c */,
 				B02000000000000000000018 /* vbrquantize.c */,
 				B02000000000000000000019 /* version.c */,
+				D02000000000000000000001 /* PlaybackQueue.swift */,
+				D02000000000000000000002 /* AudioSessionManager.swift */,
+				D02000000000000000000003 /* NowPlayingCenter.swift */,
+				D02000000000000000000004 /* Theme2.swift */,
+				D02000000000000000000005 /* FavStore.swift */,
+				D02000000000000000000006 /* ListeningViewController.swift */,
+				D02000000000000000000007 /* LocalMusicViewController.swift */,
+				D02000000000000000000008 /* DrivingModeViewController.swift */,
+				D02000000000000000000009 /* PlaylistViewController.swift */,
+				D0200000000000000000000A /* LiveActivityAttributes.swift */,
+				D0200000000000000000000B /* LiveActivityBridge.swift */,
 				A02000000000000000000007 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -285,6 +318,17 @@
 				B01000000000000000000017 /* util.c in Sources */,
 				B01000000000000000000018 /* vbrquantize.c in Sources */,
 				B01000000000000000000019 /* version.c in Sources */,
+				D01000000000000000000001 /* PlaybackQueue.swift in Sources */,
+				D01000000000000000000002 /* AudioSessionManager.swift in Sources */,
+				D01000000000000000000003 /* NowPlayingCenter.swift in Sources */,
+				D01000000000000000000004 /* Theme2.swift in Sources */,
+				D01000000000000000000005 /* FavStore.swift in Sources */,
+				D01000000000000000000006 /* ListeningViewController.swift in Sources */,
+				D01000000000000000000007 /* LocalMusicViewController.swift in Sources */,
+				D01000000000000000000008 /* DrivingModeViewController.swift in Sources */,
+				D01000000000000000000009 /* PlaylistViewController.swift in Sources */,
+				D0100000000000000000000A /* LiveActivityAttributes.swift in Sources */,
+				D0100000000000000000000B /* LiveActivityBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -336,7 +380,7 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -385,7 +429,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -409,6 +453,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -450,6 +496,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (

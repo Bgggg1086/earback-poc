@@ -52,6 +52,29 @@ final class ViewController: UITabBarController {
         ServerConfig.migrateIfNeeded()
         AccIndex.loadFromDisk()
         MusicAPI.shared.loadAccIndex()
+
+        // T1-1 音频会话/远程命令/后台播放初始化
+        AudioSessionManager.shared.startObserving()
+        AudioSessionManager.shared.activatePlayback()
+        NowPlayingCenter.shared.registerCommands()
+        // T2-1 拉取服务端收藏/歌单（失败静默，本地为准）
+        FavStore.shared.pullServer()
+
+        // T1-4 车机自动进入驾驶模式：USB CarPlay / 蓝牙
+        NotificationCenter.default.addObserver(self, selector: #selector(carConnected),
+                                               name: .singingCarConnected, object: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            if AudioSessionManager.shared.isCarRoute() { self?.carConnected() }
+        }
+    }
+
+    @objc private func carConnected() {
+        // 已连车机才进；已在驾驶模式则不重复
+        guard presentedViewController == nil else { return }
+        let driving = DrivingModeViewController()
+        let nav = UINavigationController(rootViewController: driving)
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
     }
 
     /// 从“发现”页的「快速 K 歌」跳到点歌页并直接弹出键盘

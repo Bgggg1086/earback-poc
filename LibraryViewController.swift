@@ -123,12 +123,12 @@ private final class SelectedCell: UITableViewCell {
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         ])
     }
 

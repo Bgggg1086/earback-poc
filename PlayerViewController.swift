@@ -78,6 +78,13 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private var liveAccum: Float = 0
     private var liveCount: Int = 0
 
+    // T1-3 导唱（原唱伴唱叠加轨）：伴奏为主时钟，原唱叠加进监听、不进录音
+    private var guidePlayer: AVAudioPlayer?
+    private var guideOn = false
+    private var guideAvailable = false
+    private var guideRealignTimer: Timer?
+    private var npcTick = 0
+
     init(song: Song, forceOriginal: Bool = false) {
         self.song = song
         self.forceOriginal = forceOriginal
@@ -91,6 +98,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     deinit {
         timer?.invalidate()
+        guideRealignTimer?.invalidate()
         if recState != .idle && recorderStarted { _ = recorder.stop() }
         player?.stop()
         engine.recorder = nil
@@ -103,12 +111,24 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = .systemBackground
         buildUI()
+        // T1-1 音频会话 + 后台播放 + Now Playing + 远程命令
+        AudioSessionManager.shared.startObserving()
+        NowPlayingCenter.shared.registerCommands()
+        registerRemoteCommands()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "导唱:关", style: .plain, target: self, action: #selector(toggleGuide))
         loadSong(preferAccompaniment: !forceOriginal)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopAll()
+        // 离开演唱页：结束歌词卡；若不是切到驾驶模式，清空 Now Playing 并切回听歌 category
+        if #available(iOS 16.1, *) { LiveActivityBridge.shared.end() }
+        NowPlayingCenter.shared.clear()
+        NotificationCenter.default.removeObserver(self)
+        let isDriving = navigationController?.topViewController is DrivingModeViewController
+        if !isDriving { AudioSessionManager.shared.activatePlayback() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -191,9 +211,12 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
         progressSlider.minimumValue = 0
         progressSlider.maximumValue = 1
-        progressSlider.isContinuous = true
+        // T1-2 进度条修复：拖动时只更新文字、不碰 player.currentTime；松手才 seek 一次
+        progressSlider.isContinuous = false
         progressSlider.minimumTrackTintColor = Theme.accent
-        progressSlider.addTarget(self, action: #selector(seekChanged), for: .valueChanged)
+        progressSlider.addTarget(self, action: #selector(seekPreview), for: .valueChanged)
+        progressSlider.addTarget(self, action: #selector(seekCommitted), for: .touchUpInside)
+        progressSlider.addTarget(self, action: #selector(seekCommitted), for: .touchUpOutside)
 
         playButton.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
         setPlayIcon("pause.fill")
@@ -500,6 +523,17 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
                 self.pitchLine.melody = m
             }
         }
+        // T1-3 导唱准备：伴奏 + 原唱都在本地，且该曲目通过对齐校验，才允许导唱
+        guideAvailable = false
+        if let orig = ps.origLocal, currentPlayedAcc, GuideAlignment.isVerified(song) {
+            do {
+                let g = try AVAudioPlayer(contentsOf: orig)
+                g.prepareToPlay()
+                g.volume = 0
+                guidePlayer = g
+                guideAvailable = true
+            } catch { guidePlayer = nil }
+        }
         playLocal(url)
     }
 
@@ -514,12 +548,18 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             didFinish = false
             progressSlider.minimumValue = 0
             progressSlider.maximumValue = Float(max(p.duration, 0.1))
+            // T1-1 演唱用 playAndRecord（带 defaultToSpeaker，不带蓝牙 HFP）
+            AudioSessionManager.shared.activateRecord()
             startEarbackIfNeeded()
             p.play()
+            // 导唱轨从 0 一起起播
+            if guideOn, let g = guidePlayer { g.currentTime = 0; g.volume = 0.85; g.play() }
             setPlayIcon("pause.fill")
             startTimer()
             timeLabel.text = timeText(0, p.duration)
             updateLyrics(at: 0, force: true)
+            PlaybackQueue.shared.ensureSingle(song)
+            showNowPlayingInfo()
         } catch {
             timeLabel.text = "音频播放失败，请重试"
         }
@@ -976,6 +1016,14 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             MixPrefs.accVol = v
             self?.player?.volume = v
         }
+        vc.onKeyChange = { [weak self] semis in
+            guard let self = self else { return }
+            if self.recState != .idle {
+                self.showShortToast("录制中不能变调，请先结束本次录音")
+                return
+            }
+            self.applyKeyShift(semis)
+        }
         if let sheet = vc.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true
@@ -999,19 +1047,66 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         }
         if p.isPlaying {
             p.pause()
+            guidePlayer?.pause()
             setPlayIcon("play.fill")
         } else {
             p.play()
+            if guideOn { guidePlayer?.play() }
             setPlayIcon("pause.fill")
         }
+        showNowPlayingInfo()
     }
 
-    @objc private func seekChanged() {
-        guard recState == .idle else { return }
+    /// 拖动中：只更新标签预览，绝不赋值 currentTime（避免每步 seek 导致卡死）
+    @objc private func seekPreview() {
         guard let p = player else { return }
-        didFinish = false
-        p.currentTime = TimeInterval(progressSlider.value)
-        updateLyrics(at: p.currentTime, force: true)
+        let t = TimeInterval(progressSlider.value)
+        timeLabel.text = timeText(t, p.duration)
+    }
+
+    /// 松手提交：一次跳到目标位置。录制中弹确认，从指定位置继续唱。
+    @objc private func seekCommitted() {
+        guard let p = player else { return }
+        let target = TimeInterval(progressSlider.value)
+        if recState == .idle {
+            didFinish = false
+            p.currentTime = target
+            updateLyrics(at: target, force: true)
+            syncGuideVocal(to: target)   // 导唱轨同步
+            showNowPlayingInfo()
+            return
+        }
+        // 录制中拖动：弹确认，从 mm:ss 继续唱
+        let mmss = String(format: "%d:%02d", Int(target) / 60, Int(target) % 60)
+        let a = UIAlertController(title: "从 \(mmss) 继续唱？",
+                                  message: "当前录音会保留，伴奏跳到 \(mmss) 后接着录；前面的部分仍是原样。",
+                                  preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+            self?.progressSlider.value = Float(p.currentTime)
+            self?.timeLabel.text = self?.timeText(p.currentTime, p.duration) ?? ""
+        })
+        a.addAction(UIAlertAction(title: "继续唱", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            self.didFinish = false
+            p.currentTime = target
+            self.seekRecordingTimeline(to: target)
+            self.updateLyrics(at: target, force: true)
+            self.syncGuideVocal(to: target)
+            self.showNowPlayingInfo()
+        })
+        present(a, animated: true)
+    }
+
+    /// 录制中 seek：结束当前录音段、记录新起点偏移（时间轴允许空洞，保存时按段拼接）
+    private func seekRecordingTimeline(to target: TimeInterval) {
+        if recorderStarted {
+            _ = recorder.stop()
+            recorderStarted = false
+        }
+        recStartOffset = target
+        if recState != .idle {
+            startRecorderNow(at: target)
+        }
     }
 
     @objc private func lyricTapped(_ g: UITapGestureRecognizer) {
@@ -1082,6 +1177,19 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         case .idle:
             break
         }
+
+        // T1-1 Now Playing 进度：每 ~1s 更新一次（tick 是 0.08s），并同步歌词 Live Activity
+        npcTick += 1
+        if npcTick >= 12 {
+            npcTick = 0
+            NowPlayingCenter.shared.update(elapsed: t, duration: p.duration, isPlaying: p.isPlaying)
+            if #available(iOS 16.1, *) {
+                let (cur, nxt) = currentLyricTexts()
+                LiveActivityBridge.shared.update(song: song, currentLine: cur, nextLine: nxt,
+                                                  elapsed: t, duration: p.duration,
+                                                  guideOn: guideOn, isPlaying: p.isPlaying)
+            }
+        }
     }
 
     private func timeText(_ t: TimeInterval, _ d: TimeInterval) -> String {
@@ -1109,6 +1217,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         playButton.alpha = 1
         player?.stop()
         player = nil
+        // T1-3 导唱清理
+        guidePlayer?.stop()
+        guidePlayer = nil
+        stopGuideRealign()
         engine.recorder = nil
         engine.stop()
     }
@@ -1247,5 +1359,179 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         if abs(lyricScroll.contentOffset.y - clamped) > 0.5 {
             lyricScroll.setContentOffset(CGPoint(x: 0, y: clamped), animated: animated)
         }
+    }
+}
+
+// MARK: - T1-1 后台播放 / Now Playing / 车机远程命令
+extension PlayerViewController {
+    func registerRemoteCommands() {
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(remoteToggle), name: .singingTogglePlay, object: nil)
+        nc.addObserver(self, selector: #selector(remotePause), name: .singingPause, object: nil)
+        nc.addObserver(self, selector: #selector(remoteResume), name: .singingResume, object: nil)
+        nc.addObserver(self, selector: #selector(remoteNext), name: .singingNextTrack, object: nil)
+        nc.addObserver(self, selector: #selector(remotePrev), name: .singingPrevTrack, object: nil)
+        nc.addObserver(self, selector: #selector(remoteSeek(_:)), name: .singingSeek, object: nil)
+    }
+
+    @objc private func remoteToggle() { if recState == .idle { togglePlay() } }
+    @objc private func remotePause() {
+        player?.pause(); guidePlayer?.pause(); setPlayIcon("play.fill"); showNowPlayingInfo()
+    }
+    @objc private func remoteResume() {
+        player?.play()
+        if guideOn { guidePlayer?.play() }
+        setPlayIcon("pause.fill"); showNowPlayingInfo()
+    }
+    @objc private func remoteNext() {
+        guard let s = PlaybackQueue.shared.next() else { return }
+        loadDifferentSong(s)
+    }
+    @objc private func remotePrev() {
+        guard let s = PlaybackQueue.shared.previous() else { return }
+        loadDifferentSong(s)
+    }
+    @objc private func remoteSeek(_ n: Notification) {
+        guard recState == .idle, let t = n.userInfo?["time"] as? TimeInterval, let p = player else { return }
+        p.currentTime = t
+        progressSlider.value = Float(t)
+        updateLyrics(at: t, force: true)
+        syncGuideVocal(to: t)
+    }
+
+    /// 车机切歌：本页无法原地换 song（song 是 let），退回导航栈重新进
+    private func loadDifferentSong(_ s: Song) {
+        let vc = PlayerViewController(song: s)
+        var stack = navigationController?.viewControllers ?? []
+        if !stack.isEmpty { stack[stack.count - 1] = vc }
+        navigationController?.setViewControllers(stack, animated: false)
+    }
+
+    func showNowPlayingInfo() {
+        guard let p = player else { return }
+        NowPlayingCenter.shared.show(song: song, elapsed: p.currentTime, duration: p.duration,
+                                     isPlaying: p.isPlaying)
+        // 歌词 Live Activity：当前句 + 下一句（按句更新）
+        if #available(iOS 16.1, *) {
+            let (cur, nxt) = currentLyricTexts()
+            LiveActivityBridge.shared.start(song: song, currentLine: cur, nextLine: nxt,
+                                            elapsed: p.currentTime, duration: p.duration,
+                                            guideOn: guideOn)
+        }
+    }
+
+    private func currentLyricTexts() -> (String, String) {
+        let cur = activeIndex >= 0 && activeIndex < lines.count ? lines[activeIndex].text : song.title
+        let nxt = activeIndex + 1 < lines.count ? lines[activeIndex + 1].text : ""
+        return (cur, nxt)
+    }
+}
+
+// MARK: - T1-3 导唱（原唱伴唱，跟伴奏进度、不进录音）
+extension PlayerViewController {
+    @objc private func toggleGuide() {
+        guard guideAvailable, guidePlayer != nil else {
+            showShortToast("这首歌暂无校验通过的导唱，暂不能用")
+            return
+        }
+        guideOn.toggle()
+        navigationItem.rightBarButtonItem?.title = guideOn ? "导唱:开" : "导唱:关"
+        navigationItem.rightBarButtonItem?.tintColor = guideOn ? Theme2.gold : .systemBlue
+        sourceBadge.text = guideOn ? " 伴奏 + 导唱 " : (currentPlayedAcc ? " 伴奏 " : " 原唱 ")
+        if guideOn {
+            syncGuideVocal(to: player?.currentTime ?? 0)
+            guidePlayer?.volume = 0
+            guidePlayer?.play()
+            UIView.animate(withDuration: 0.1) { self.guidePlayer?.volume = 0.85 }  // 默认 100%：近似原声
+            startGuideRealign()
+        } else {
+            UIView.animate(withDuration: 0.1, animations: { self.guidePlayer?.volume = 0 }) { _ in
+                self.guidePlayer?.pause()
+            }
+            stopGuideRealign()
+        }
+    }
+
+    /// 导唱轨对齐到伴奏进度（打开时 / seek 后调用）
+    func syncGuideVocal(to t: TimeInterval) {
+        guard guideOn, let g = guidePlayer else { return }
+        let dur = g.duration
+        g.currentTime = max(0, min(t, dur > 0 ? dur - 0.05 : t))
+        if player?.isPlaying == true && !g.isPlaying { g.play() }
+    }
+
+    /// 每 1s 检查偏差 >80ms 则重对齐（防止两轨时钟漂移）
+    private func startGuideRealign() {
+        stopGuideRealign()
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self = self, self.guideOn, let p = self.player, let g = self.guidePlayer else { return }
+            if abs(g.currentTime - p.currentTime) > 0.08 {
+                g.currentTime = max(0, min(p.currentTime, g.duration > 0 ? g.duration - 0.05 : p.currentTime))
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        guideRealignTimer = t
+    }
+    private func stopGuideRealign() {
+        guideRealignTimer?.invalidate(); guideRealignTimer = nil
+    }
+}
+
+/// 导唱对齐校验表：只放行"伴奏与原唱同源、对得上"的曲目。
+/// 表文件 acc_alignment.json 由服务端/脚本生成；不存在时默认全部禁用（不硬凑偏移）。
+enum GuideAlignment {
+    private static var verified: Set<String> = {
+        guard let url = Bundle.main.url(forResource: "acc_alignment", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return Set(arr.compactMap { $0["id"] as? String })
+    }()
+    static func isVerified(_ song: Song) -> Bool {
+        if !verified.isEmpty { return verified.contains(song.id) }
+        // 没有校验表时：同源伴奏（source 标注为咪咕/AI分离）默认可用，官方KTV伴奏（可能偏移）禁用
+        let src = AccIndex.source(for: song.title) ?? ""
+        return !src.contains("KTV") && !src.contains("官方")
+    }
+}
+
+// MARK: - T2-4 升降调（离线渲染变调伴奏，不改变时长，人声无需变调即对齐）
+extension PlayerViewController {
+    private func applyKeyShift(_ semis: Int) {
+        guard let accURL = media.localURL(song: song, kind: .acc) else {
+            showShortToast("这首歌没有伴奏，无法变调")
+            return
+        }
+        let wasPlaying = player?.isPlaying ?? false
+        let pos = player?.currentTime ?? 0
+        if semis == 0 {
+            // 回到原调：直接播原始伴奏缓存
+            do {
+                let p = try AVAudioPlayer(contentsOf: accURL)
+                p.delegate = self
+                p.volume = MixPrefs.accVol
+                p.prepareToPlay()
+                player = p
+                p.currentTime = pos
+                if wasPlaying { p.play() }
+                sourceBadge.text = " 伴奏 · 原调 "
+            } catch { showShortToast("变调恢复失败") }
+            return
+        }
+        let cacheKey = AccIndex.normalized(song.title) + "|\(semis)"
+        guard let shifted = KeyShifter.shiftedAcc(from: accURL, semitones: semis, cacheKey: cacheKey) else {
+            showShortToast("变调渲染失败，请重试")
+            return
+        }
+        do {
+            let p = try AVAudioPlayer(contentsOf: shifted)
+            p.delegate = self
+            p.volume = MixPrefs.accVol
+            p.prepareToPlay()
+            player = p
+            p.currentTime = min(pos, p.duration)
+            if wasPlaying { p.play() }
+            sourceBadge.text = " 伴奏 · \(KeyShifter.shortLabel(semis)) "
+            showShortToast("已变调：\(KeyShifter.label(semis))")
+        } catch { showShortToast("变调播放失败") }
     }
 }

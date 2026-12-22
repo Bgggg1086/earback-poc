@@ -186,8 +186,8 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         }
         cell.onListen = { [weak self] in
             guard let self = self else { return }
-            // 听原唱：强制原唱
-            let vc = PlayerViewController(song: s, forceOriginal: true)
+            // 听：进听歌页（听为主 + 麦克风一键进唱）
+            let vc = ListeningViewController(song: s, queue: self.songs)
             self.navigationController?.pushViewController(vc, animated: true)
         }
         cell.onAdd = { [weak self] in
@@ -253,12 +253,12 @@ private final class SongRowCell: UITableViewCell {
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         ])
     }
 

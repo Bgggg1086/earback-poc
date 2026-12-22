@@ -709,12 +709,64 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         guard !lyricLines.isEmpty else { return nil }
         let i = indexPath.row
-        let act = UIContextualAction(style: .normal, title: "重唱") { [weak self] _, _, done in
-            self?.startRetake(line: i)
-            done(true)
+        let retake = UIContextualAction(style: .normal, title: "重唱") { [weak self] _, _, done in
+            self?.startRetake(line: i); done(true)
         }
-        act.backgroundColor = Theme.accent
-        return UISwipeActionsConfiguration(actions: [act])
+        retake.backgroundColor = Theme2.violet
+        let mute = UIContextualAction(style: .normal, title: "静音") { [weak self] _, _, done in
+            self?.muteLine(i); done(true)
+        }
+        mute.backgroundColor = .systemOrange
+        let restore = UIContextualAction(style: .normal, title: "还原") { [weak self] _, _, done in
+            self?.restoreLine(i); done(true)
+        }
+        restore.backgroundColor = .systemGray
+        return UISwipeActionsConfiguration(actions: [retake, mute, restore])
+    }
+
+    /// 静音某句：先把原段备份成 .origbak，再写一段等长静音
+    private func muteLine(_ line: Int) {
+        guard segmentsReady, line < lineStarts.count,
+              let segIdx = RecordingStore.window(forLine: line, lineStarts: lineStarts,
+                                                  duration: meta.durationSec)?.segment else {
+            showAlert("这句暂时无法静音"); return
+        }
+        let takeId = meta.takeId
+        let src = RecordingStore.segmentURL(takeId: takeId, index: segIdx)
+        let bak = src.deletingPathExtension().appendingPathExtension("origbak")
+        if !FileManager.default.fileExists(atPath: bak.path) {
+            try? FileManager.default.copyItem(at: src, to: bak)
+        }
+        guard let samples = AudioIO.readMono48k(url: src) else { showAlert("读取这句失败"); return }
+        let silent = [Float](repeating: 0, count: samples.count)
+        _ = RecordingStore.replaceSegment(takeId: takeId, index: segIdx, samples: silent)
+        refreshAfterEdit(line: line)
+    }
+
+    /// 还原某句：从 .origbak 恢复原段
+    private func restoreLine(_ line: Int) {
+        guard segmentsReady, line < lineStarts.count,
+              let segIdx = RecordingStore.window(forLine: line, lineStarts: lineStarts,
+                                                  duration: meta.durationSec)?.segment else {
+            showAlert("这句暂时无法还原"); return
+        }
+        let takeId = meta.takeId
+        let bak = RecordingStore.segmentURL(takeId: takeId, index: segIdx)
+            .deletingPathExtension().appendingPathExtension("origbak")
+        guard FileManager.default.fileExists(atPath: bak.path),
+              let samples = AudioIO.readMono48k(url: bak) else {
+            showAlert("这句没有可还原的原声"); return
+        }
+        _ = RecordingStore.replaceSegment(takeId: takeId, index: segIdx, samples: samples)
+        refreshAfterEdit(line: line)
+    }
+
+    private func refreshAfterEdit(line: Int) {
+        vocalWorkURL = RecordingStore.assembleWorkVocal(takeId: meta.takeId)
+        if line < scores.count { scores[line] = 100 }
+        persistEdits()
+        table.reloadRows(at: [IndexPath(row: line, section: 0)], with: .automatic)
+        setStatus("第 \(line + 1) 句已更新")
     }
 
     // MARK: - 工具

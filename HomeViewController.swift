@@ -118,7 +118,15 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
         loadHot()
     }
 
+    /// 以听为主：点歌进听歌页（内有麦克风一键进唱）
     private func open(_ song: Song) {
+        let hotSongs = hotGroups.flatMap { $0.songs }
+        let q = hotSongs.isEmpty ? [song] : hotSongs
+        navigationController?.pushViewController(ListeningViewController(song: song, queue: q), animated: true)
+    }
+
+    /// 继续开唱：直接进演唱页
+    private func openSing(_ song: Song) {
         navigationController?.pushViewController(PlayerViewController(song: song), animated: true)
     }
 
@@ -204,7 +212,7 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section] {
         case .recent:
-            if let s = lastSong { open(s) }
+            if let s = lastSong { openSing(s) }
         case .hot(let g):
             if indexPath.row < g.songs.count { open(g.songs[indexPath.row]) }
         case .hotPlaceholder:

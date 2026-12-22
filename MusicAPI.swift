@@ -32,6 +32,12 @@ struct SongSources: Codable {
     /// 注意：/api/search 里标题带「KTV版伴奏」的咪咕条目实测是原唱文件，不可信，绝不当作伴奏。
     let accURL: String?
     let accSource: String?
+
+    /// 从缓存的播放源还原出 Song（本地音乐列表用）
+    var asSong: Song {
+        Song(id: songId, title: title, artist: artist,
+             duration: "", album: "", src: "", tag: "")
+    }
 }
 
 // MARK: - 伴奏索引（曲库伴奏不全，按“标准化歌名”匹配）
@@ -497,5 +503,84 @@ enum LRC {
             if head.count <= 6 && roles.contains(head.lowercased()) { return true }
         }
         return false
+    }
+}
+
+// MARK: - 收藏 / 歌单 服务端同步（可选增强；失败静默，本地 FavStore 始终可用）
+extension MusicAPI {
+
+    /// 拉取某用户的收藏与歌单。服务端未升级时返回 code != 1，静默降级。
+    func fetchUserFavs(uid: String,
+                       completion: @escaping (Result<([Song], [Playlist]), Error>) -> Void) {
+        guard let url = makeURL(path: "/api/userdata", query: ["uid": uid]) else {
+            completion(.failure(APIError.badURL)); return
+        }
+        getJSON(url) { result in
+            switch result {
+            case .failure(let err):
+                completion(.failure(err))
+            case .success(let dict):
+                guard (dict["code"] as? Int) == 1 else {
+                    completion(.failure(APIError.server("服务端未开放收藏同步"))); return
+                }
+                let favs = Self.decodeSongs(dict["favs"])
+                let lists = Self.decodePlaylists(dict["playlists"])
+                completion(.success((favs, lists)))
+            }
+        }
+    }
+
+    /// 把本地收藏与歌单整体推到服务端（POST body），失败静默。
+    func syncUserFavs(uid: String, favs: [Song], playlists: [Playlist],
+                      completion: ((Result<Bool, Error>) -> Void)? = nil) {
+        guard let url = makeURL(path: "/api/userdata/sync", query: ["uid": uid]) else {
+            completion?(.failure(APIError.badURL)); return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "uid": uid,
+            "favs": Self.encodeSongs(favs),
+            "playlists": Self.encodePlaylists(playlists)
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        session.dataTask(with: req) { data, _, err in
+            DispatchQueue.main.async {
+                if let err = err { completion?(.failure(err)); return }
+                let ok = (try? JSONSerialization.jsonObject(with: data ?? Data()) as? [String: Any])?["code"] as? Int == 1
+                completion?(.success(ok))
+            }
+        }.resume()
+    }
+
+    private static func encodeSongs(_ arr: [Song]) -> [[String: String]] {
+        arr.map { ["id": $0.id, "title": $0.title, "artist": $0.artist,
+                   "duration": $0.duration, "album": $0.album, "src": $0.src, "tag": $0.tag] }
+    }
+    private static func decodeSongs(_ any: Any?) -> [Song] {
+        guard let arr = any as? [[String: Any]] else { return [] }
+        return arr.compactMap { it in
+            guard let id = it["id"] as? String, let title = it["title"] as? String else { return nil }
+            return Song(id: id, title: title,
+                        artist: (it["artist"] as? String) ?? "",
+                        duration: (it["duration"] as? String) ?? "",
+                        album: (it["album"] as? String) ?? "",
+                        src: (it["src"] as? String) ?? "",
+                        tag: (it["tag"] as? String) ?? "")
+        }
+    }
+    private static func encodePlaylists(_ arr: [Playlist]) -> [[String: Any]] {
+        arr.map { ["id": $0.id, "name": $0.name, "songs": encodeSongs($0.songs),
+                   "updatedAt": $0.updatedAt] as [String: Any] }
+    }
+    private static func decodePlaylists(_ any: Any?) -> [Playlist] {
+        guard let arr = any as? [[String: Any]] else { return [] }
+        return arr.compactMap { it in
+            guard let id = it["id"] as? String, let name = it["name"] as? String else { return nil }
+            var p = Playlist(id: id, name: name, songs: decodeSongs(it["songs"]))
+            p.updatedAt = (it["updatedAt"] as? Double) ?? Date().timeIntervalSince1970
+            return p
+        }
     }
 }
