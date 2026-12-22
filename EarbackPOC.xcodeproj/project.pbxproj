@@ -71,6 +71,7 @@
 		C02000000000000000000003 /* ExportKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportKit.swift; sourceTree = "<group>"; };
 		C02000000000000000000004 /* FaderDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaderDrawer.swift; sourceTree = "<group>"; };
 		A02000000000000000000004 /* EarbackPOC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EarbackPOC.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F02000000000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A02000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A02000000000000000000002 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		A02000000000000000000003 /* RemoteIOEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteIOEngine.swift; sourceTree = "<group>"; };
@@ -147,6 +148,7 @@
 				A02000000000000000000002 /* ViewController.swift */,
 				A02000000000000000000003 /* RemoteIOEngine.swift */,
 				A02000000000000000000005 /* SceneDelegate.swift */,
+				F02000000000000000000001 /* Info.plist */,
 				A02000000000000000000008 /* MusicAPI.swift */,
 				A02000000000000000000009 /* PlayerViewController.swift */,
 				A0200000000000000000000A /* HomeViewController.swift */,
@@ -448,6 +450,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Singing;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "K歌耳返需要麦克风采集你的声音并实时回放到耳机；音频只在本机处理，不会上传";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -491,6 +494,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Singing;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "K歌耳返需要麦克风采集你的声音并实时回放到耳机；音频只在本机处理，不会上传";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
