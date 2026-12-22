@@ -3,24 +3,69 @@ import UIKit
 /// 曜夜 Obsidian 设计系统（高端付费质感）。
 /// 与旧版 `Theme` 共存：新页面/改造页面用 Theme2，逐步替换系统默认控件。
 enum Theme2 {
-    // 背景层
-    static let bgDeep   = UIColor(red: 0.02, green: 0.024, blue: 0.031, alpha: 1) // #050608
-    static let bgCard   = UIColor(red: 0.043, green: 0.051, blue: 0.071, alpha: 1) // #0B0D12
-    static let bgElev   = UIColor(red: 0.09, green: 0.10, blue: 0.14, alpha: 1)
+    // 背景层（跟随当前皮肤，绝不写死深色）
+    static var bgDeep   : UIColor { SkinManager.palette.pageBg }
+    static var bgCard   : UIColor { SkinManager.palette.cardBg }
+    static var bgElev   : UIColor { SkinManager.palette.elevBg }
+    static var isDark   : Bool    { SkinManager.palette.isDark }
 
     // 品牌色（跟随当前皮肤；默认暖黄红=图标配色）
     static var violet: UIColor   { SkinManager.palette.accent }
+    static var accent: UIColor   { SkinManager.palette.accent }   // 语义别名（与 Theme.accent 一致）
     static var violetLt: UIColor { SkinManager.palette.accentLt }
     static let gold     = UIColor(red: 0.902, green: 0.784, blue: 0.541, alpha: 1) // #E6C88A 香槟金：导唱ON
 
-    // 文字
-    static let textPrimary   = UIColor.white
-    static let textSecondary = UIColor.white.withAlphaComponent(0.62)
-    static let textTertiary  = UIColor.white.withAlphaComponent(0.38)
+    // 文字（跟随当前皮肤：亮色主题=深色字，深色主题=白色字）
+    static var textPrimary   : UIColor { SkinManager.palette.textPrimary }
+    static var textSecondary : UIColor { SkinManager.palette.textSecondary }
+    static var textTertiary  : UIColor { SkinManager.palette.textTertiary }
 
-    // 玻璃
-    static let glassFill   = UIColor.white.withAlphaComponent(0.06)
-    static let glassBorder = UIColor.white.withAlphaComponent(0.10)
+    // 玻璃（深色主题用半透明白，亮色主题用深色低透明）
+    static var glassFill   : UIColor { isDark ? UIColor.white.withAlphaComponent(0.06) : UIColor.black.withAlphaComponent(0.04) }
+    static var glassBorder : UIColor { isDark ? UIColor.white.withAlphaComponent(0.10) : UIColor.black.withAlphaComponent(0.08) }
+    static var separator   : UIColor { SkinManager.palette.separator }
+
+    /// 统一设置系统表格 cell 背景：跟随皮肤，避免亮色主题下白 cell / 深色主题下白 cell 与文字撞色
+    static func styleCell(_ cell: UITableViewCell, highlighted: Bool = false) {
+        cell.backgroundColor = bgCard
+        cell.contentView.backgroundColor = bgCard
+        let v = UIView()
+        v.backgroundColor = bgElev
+        cell.selectedBackgroundView = v
+        _ = highlighted
+    }
+
+    /// 统一配置导航栏 / TabBar 外观（浅色主题用白底深字，深色主题用深底白字）
+    static func applyBarAppearance(nav: UINavigationBar?, tab: UITabBar?) {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = bgCard
+        appearance.titleTextAttributes = [.foregroundColor: textPrimary]
+        appearance.largeTitleTextAttributes = [.foregroundColor: textPrimary]
+        appearance.shadowColor = separator
+        nav?.standardAppearance = appearance
+        nav?.scrollEdgeAppearance = appearance
+        nav?.tintColor = violet
+        if let tab = tab {
+            let t = UITabBarAppearance()
+            t.configureWithOpaqueBackground()
+            t.backgroundColor = bgCard
+            t.shadowColor = separator
+            // 选中态：强调色 + 加粗；未选中：弱化文字色 + 常规。字号统一，让五个 Tab 更精致。
+            let selFont = UIFont.systemFont(ofSize: 10, weight: .semibold)
+            let norFont = UIFont.systemFont(ofSize: 10, weight: .regular)
+            t.stackedLayoutAppearance.normal.titleTextAttributes = [.foregroundColor: textTertiary, .font: norFont]
+            t.stackedLayoutAppearance.selected.titleTextAttributes = [.foregroundColor: violet, .font: selFont]
+            t.stackedLayoutAppearance.normal.iconColor = textTertiary
+            t.stackedLayoutAppearance.selected.iconColor = violet
+            t.inlineLayoutAppearance.normal.titleTextAttributes = [.foregroundColor: textTertiary, .font: norFont]
+            t.inlineLayoutAppearance.selected.titleTextAttributes = [.foregroundColor: violet, .font: selFont]
+            tab.standardAppearance = t
+            tab.scrollEdgeAppearance = t
+            tab.tintColor = violet
+            tab.unselectedItemTintColor = textTertiary
+        }
+    }
 
     /// 播放页配色（跟随当前皮肤；默认暖深红棕，跟随图标黄红）
     enum Player {
