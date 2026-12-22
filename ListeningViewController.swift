@@ -73,7 +73,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
 
     private let loadingLabel = UILabel()
     private let topTitle = UILabel()
-    private let downChevron = UIImageView()
+    private let backBtn = UIButton(type: .system)
     private let refreshBtn = UIButton(type: .system)
 
     init(song: Song, queue: [Song] = [], autoSkipOnFailure: Bool = false, skipAttempts: Int = 0) {
@@ -111,13 +111,22 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         }
     }
 
+    /// 全屏深色听歌页：状态栏用浅色文字，避免被默认深色文字吞掉
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        // 离开听歌页时恢复导航栏，保证其它页面（如 K 歌页）正常显示返回栏
+        navigationController?.setNavigationBarHidden(false, animated: animated)
         // 只停本页 UI 定时器；播放器由 AudioPlaybackStore 单例托管，退页后继续后台播放
         timer?.invalidate(); timer = nil
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // 听歌页拉至屏幕最高点：隐藏系统导航栏（含大标题留白），让页面顶到状态栏，
+        // 左上角返回键作为自定义按钮覆盖在深色听歌界面内部
+        navigationItem.largeTitleDisplayMode = .never
+        navigationController?.setNavigationBarHidden(true, animated: animated)
         // 从别页返回时，若单例里仍有正在播放的同一首歌，恢复 UI 定时器同步进度
         if store.currentPlayer?.isPlaying == true, store.song?.id == song.id {
             startTimer()
@@ -144,9 +153,13 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         glow.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(glow)
 
-        // 顶部
-        downChevron.image = UIImage(systemName: "chevron.down")
-        downChevron.tintColor = Theme2.Player.text
+        // 顶部：左上角返回键直接嵌在深色听歌界面内（不再浮在白色系统导航栏上）
+        var bc = UIButton.Configuration.plain()
+        bc.image = UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
+        bc.baseForegroundColor = Theme2.Player.text
+        bc.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+        backBtn.configuration = bc
+        backBtn.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         topTitle.text = "私人推荐"
         topTitle.font = .systemFont(ofSize: 14, weight: .medium)
         topTitle.textColor = Theme2.Player.text
@@ -155,7 +168,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         rc.baseForegroundColor = Theme2.Player.text
         refreshBtn.configuration = rc
         refreshBtn.addTarget(self, action: #selector(pullToRefresh), for: .touchUpInside)
-        for v in [downChevron, topTitle, refreshBtn] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [backBtn, topTitle, refreshBtn] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
 
         loadingLabel.text = "正在准备音频…"
         loadingLabel.font = .systemFont(ofSize: 12)
@@ -345,9 +358,9 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             glow.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             glow.widthAnchor.constraint(equalToConstant: 340), glow.heightAnchor.constraint(equalToConstant: 340),
 
-            downChevron.topAnchor.constraint(equalTo: H.topAnchor, constant: 8),
-            downChevron.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
-            downChevron.widthAnchor.constraint(equalToConstant: 18), downChevron.heightAnchor.constraint(equalToConstant: 18),
+            backBtn.topAnchor.constraint(equalTo: H.topAnchor, constant: -4),
+            backBtn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            backBtn.widthAnchor.constraint(equalToConstant: 44), backBtn.heightAnchor.constraint(equalToConstant: 44),
             topTitle.topAnchor.constraint(equalTo: H.topAnchor, constant: 8),
             topTitle.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             refreshBtn.topAnchor.constraint(equalTo: H.topAnchor, constant: 6),
@@ -700,6 +713,13 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         if lyricMode { updateLyrics(at: currentPlayer()?.currentTime ?? 0) }
     }
     @objc private func listTapped() { showShortToast("队列共 \(queue.count) 首（上下首切换）") }
+    @objc private func backTapped() {
+        if let nav = navigationController, nav.viewControllers.count > 1 {
+            nav.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
     @objc private func pullToRefresh() { load() }
     @objc private func commentTapped() { showShortToast("评论功能待开放") }
     @objc private func toolTapped(_ b: UIButton) {
