@@ -1,7 +1,5 @@
 import Foundation
 
-// Song 已在 MusicAPI.swift 声明 Codable（全 String 字段自动合成）
-
 /// 用户歌单模型
 struct Playlist: Codable, Identifiable {
     let id: String
