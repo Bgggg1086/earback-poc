@@ -10,6 +10,37 @@ struct Song: Codable {
     let album: String
     let src: String
     let tag: String
+    /// 服务端部分歌单（extra/netease/mine）直接带封面直链；hot/lizhi 无此字段时为空字符串
+    var cover: String = ""
+
+    /// 显式成员初始化器（定义了 init(from:) 后编译器不再自动合成，必须手写，cover 带默认值兼容旧调用）
+    init(id: String, title: String, artist: String, duration: String,
+         album: String, src: String, tag: String, cover: String = "") {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.duration = duration
+        self.album = album
+        self.src = src
+        self.tag = tag
+        self.cover = cover
+    }
+
+    /// 兼容旧存档：早期序列化的 Song 没有 cover 字段，缺失时用空串
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, duration, album, src, tag, cover
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id       = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        title    = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        artist   = try c.decodeIfPresent(String.self, forKey: .artist) ?? ""
+        duration = try c.decodeIfPresent(String.self, forKey: .duration) ?? ""
+        album    = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        src      = try c.decodeIfPresent(String.self, forKey: .src) ?? ""
+        tag      = try c.decodeIfPresent(String.self, forKey: .tag) ?? ""
+        cover    = try c.decodeIfPresent(String.self, forKey: .cover) ?? ""
+    }
 
     /// 是否伴奏：本地伴奏库 acc: 条目、或标题/标签里带伴奏、伴唱、KTV 等关键词
     var isAccompaniment: Bool {
@@ -314,7 +345,8 @@ final class MusicAPI {
                     duration: (it["duration"] as? String) ?? "",
                     album: (it["album"] as? String) ?? "",
                     src: (it["src"] as? String) ?? "",
-                    tag: (it["tag"] as? String) ?? ""))
+                    tag: (it["tag"] as? String) ?? "",
+                    cover: (it["cover"] as? String) ?? ""))
             }
         }
         return .success(songs)
