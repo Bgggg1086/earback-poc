@@ -7,16 +7,17 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
 
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private var items: [SelectedSong] = []
+    private let media = MediaStore.shared
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "已选歌曲"
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         table.dataSource = self
         table.delegate = self
         table.register(SelectedCell.self, forCellReuseIdentifier: "sel")
         table.rowHeight = 68
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = Theme2.bgDeep
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
@@ -42,8 +43,14 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
         "共 \(items.count) 首 · 已选歌曲保存在本机，随时可唱"
     }
 
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        guard let h = view as? UITableViewHeaderFooterView else { return }
+        h.textLabel?.textColor = Theme2.textSecondary
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "sel", for: indexPath) as! SelectedCell
+        Theme2.styleCell(cell)
         let item = items[indexPath.row]
         cell.configure(title: item.title, artist: item.artist, isAcc: item.tag == "伴奏")
         cell.onSing = { [weak self] in
@@ -64,6 +71,10 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
 
     private func showMore(item: SelectedSong, at indexPath: IndexPath) {
         let sheet = UIAlertController(title: item.title, message: nil, preferredStyle: .actionSheet)
+        // 下载完整包：原唱 + 伴奏 + 歌词全部缓存到本地音乐，下载完才能离线唱
+        sheet.addAction(UIAlertAction(title: "下载完整包（原唱+伴奏+歌词）", style: .default) { [weak self] _ in
+            self?.downloadFullPackage(item: item)
+        })
         sheet.addAction(UIAlertAction(title: "分享歌曲链接", style: .default) { [weak self] _ in
             let text = "\(item.title) - \(item.artist)\n\(ServerConfig.base)/?sharecode=\(ServerConfig.shareCode)"
             let av = UIActivityViewController(activityItems: [text], applicationActivities: nil)
@@ -78,6 +89,32 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
         sheet.popoverPresentationController?.sourceView = table
         sheet.popoverPresentationController?.sourceRect = table.rectForRow(at: indexPath)
         present(sheet, animated: true)
+    }
+
+    /// 下载整包：用 prepareForSinging 拉齐原唱+伴奏+歌词并 pin 到本地音乐，带进度提示。
+    private func downloadFullPackage(item: SelectedSong) {
+        let hud = UIAlertController(title: "下载完整包", message: "正在准备…", preferredStyle: .alert)
+        present(hud, animated: true)
+        let song = item.asSong
+        media.prepareForSinging(song: song, progress: { label, p in
+            DispatchQueue.main.async { hud.message = String(format: "%@ %.0f%%", label, p * 100) }
+        }) { [weak self] result in
+            DispatchQueue.main.async {
+                hud.dismiss(animated: true) {
+                    let alert = UIAlertController(title: nil, message: nil, preferredStyle: .alert)
+                    switch result {
+                    case .success:
+                        alert.title = "下载完成"
+                        alert.message = "「\(item.title)」原唱、伴奏、歌词已存入本地音乐，可离线听/唱。"
+                    case .failure(let err):
+                        alert.title = "下载失败"
+                        alert.message = err.localizedDescription
+                    }
+                    alert.addAction(UIAlertAction(title: "好", style: .default))
+                    self?.present(alert, animated: true)
+                }
+            }
+        }
     }
 }
 
@@ -96,17 +133,24 @@ private final class SelectedCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.textColor = Theme2.textPrimary
         artistLabel.font = .systemFont(ofSize: 12)
-        artistLabel.textColor = .secondaryLabel
+        artistLabel.textColor = Theme2.textSecondary
         singBtn.setTitle("唱", for: .normal)
         listenBtn.setTitle("听", for: .normal)
         moreBtn.setTitle("···", for: .normal)
         for b in [singBtn, listenBtn] {
             var c = UIButton.Configuration.tinted()
             c.cornerStyle = .capsule
+            c.baseForegroundColor = Theme2.violet
             c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
             b.configuration = c
+            b.layer.cornerRadius = 12
+            b.layer.borderWidth = 1
+            b.layer.borderColor = Theme2.violet.withAlphaComponent(0.4).cgColor
+            b.clipsToBounds = true
         }
+        moreBtn.setTitleColor(Theme2.textSecondary, for: .normal)
         singBtn.addTarget(self, action: #selector(sing), for: .touchUpInside)
         listenBtn.addTarget(self, action: #selector(listen), for: .touchUpInside)
         moreBtn.addTarget(self, action: #selector(more), for: .touchUpInside)
@@ -123,13 +167,13 @@ private final class SelectedCell: UITableViewCell {
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
         ])
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -152,12 +196,12 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "已录"
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         table.dataSource = self
         table.delegate = self
         table.register(RecGroupCell.self, forCellReuseIdentifier: "rec")
         table.register(UITableViewCell.self, forCellReuseIdentifier: "recEmpty")
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = Theme2.bgDeep
         table.rowHeight = 68
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
         table.translatesAutoresizingMaskIntoConstraints = false
@@ -184,18 +228,28 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
         return "共 \(groups.count) 首 · 已用 \(String(format: "%.0f", mb)) MB"
     }
 
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        guard let h = view as? UITableViewHeaderFooterView else { return }
+        h.textLabel?.textColor = Theme2.textSecondary
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if groups.isEmpty {
             let cell = tableView.dequeueReusableCell(withIdentifier: "recEmpty", for: indexPath)
+            Theme2.styleCell(cell)
             cell.textLabel?.text = "还没有录音"
+            cell.textLabel?.textColor = Theme2.textPrimary
             cell.detailTextLabel?.text = "去演唱页点「开始唱」，唱完自动存到这里"
+            cell.detailTextLabel?.textColor = Theme2.textSecondary
             cell.imageView?.image = UIImage(systemName: "mic.slash")
+            cell.imageView?.tintColor = Theme2.violet
             cell.accessoryType = .none
             cell.selectionStyle = .none
             return cell
         }
         let g = groups[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "rec", for: indexPath) as! RecGroupCell
+        Theme2.styleCell(cell)
         // 歌名后面带时间（最近一版录制时间）
         cell.configure(title: g.title, timeText: RecordedSongsViewController.displayDate(g.takes.first?.startedAt ?? ""),
                        artist: g.artist, count: g.takes.count,
@@ -242,17 +296,18 @@ private final class RecGroupCell: UITableViewCell {
         icon.image = Self.placeholder("♪")
 
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = Theme2.textPrimary
         titleLabel.numberOfLines = 1
         titleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         timeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        timeLabel.textColor = .secondaryLabel
+        timeLabel.textColor = Theme2.textTertiary
         timeLabel.numberOfLines = 1
         timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         subLabel.font = .systemFont(ofSize: 12)
-        subLabel.textColor = .secondaryLabel
+        subLabel.textColor = Theme2.textSecondary
         subLabel.numberOfLines = 1
 
         let topRow = UIStackView(arrangedSubviews: [titleLabel, timeLabel])
@@ -361,11 +416,11 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
     override func viewDidLoad() {
         super.viewDidLoad()
         title = titleText
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         table.dataSource = self
         table.delegate = self
         table.register(UITableViewCell.self, forCellReuseIdentifier: "take")
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = Theme2.bgDeep
         table.rowHeight = 60
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
@@ -401,7 +456,7 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
     private func showTakeInfoEditor(_ take: TakeMeta) {
         let vc = UIViewController()
         vc.title = "编辑录音信息"
-        vc.view.backgroundColor = .systemGroupedBackground
+        vc.view.backgroundColor = Theme2.bgDeep
         vc.navigationItem.largeTitleDisplayMode = .never
 
         let titleTF = UITextField()
@@ -450,8 +505,23 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { takes.count }
 
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        takes.isEmpty ? nil : "改名/说明：右上角 ✎　·　分享/删除：在某一版上向左滑动"
+    }
+
+    func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        guard let f = view as? UITableViewHeaderFooterView else { return }
+        f.textLabel?.textColor = Theme2.textTertiary
+    }
+
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        guard let h = view as? UITableViewHeaderFooterView else { return }
+        h.textLabel?.textColor = Theme2.textSecondary
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "take", for: indexPath)
+        Theme2.styleCell(cell)
         let t = takes[indexPath.row]
         let date = displayDate(t.startedAt)
         let score = t.totalScore.map { "\($0)分" } ?? "未评分"
@@ -463,6 +533,8 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
             cell.textLabel?.text = "\(date) · \(Int(t.durationSec))秒"
             cell.detailTextLabel?.text = "\(score) · \(t.isAccompaniment ? "伴唱版" : "清唱")\(mix) · 点开逐句编辑"
         }
+        cell.textLabel?.textColor = Theme2.textPrimary
+        cell.detailTextLabel?.textColor = Theme2.textSecondary
         cell.imageView?.image = UIImage(systemName: "slider.horizontal.3")
         cell.imageView?.tintColor = Theme.accent
         cell.accessoryType = .disclosureIndicator
@@ -471,8 +543,18 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        // 点某一版 → 进入「编辑录音」调音台（图2），内含「片段重录」进逐句编辑
+        guard indexPath.row < takes.count else { return }
         let t = takes[indexPath.row]
+        // 闪退防护：录音目录被删/文件缺失时不要进编辑页（编辑页 prepareAudio 会拿到坏路径）
+        let dir = RecordingStore.takeDir(takeId: t.takeId)
+        guard FileManager.default.fileExists(atPath: dir.path) else {
+            let a = UIAlertController(title: "录音文件已不存在",
+                                      message: "这一版的本机文件已被删除，无法编辑。可左滑这一行删除记录。",
+                                      preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "好", style: .default))
+            present(a, animated: true)
+            return
+        }
         let vc = MixingEditorViewController(meta: t)
         navigationController?.pushViewController(vc, animated: true)
     }
