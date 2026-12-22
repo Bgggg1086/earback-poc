@@ -1,11 +1,15 @@
 import UIKit
 
-/// 点歌页：顶部系统搜索栏 + 全部/伴奏/原唱筛选 + 结果列表（行内 唱/听/+选）
+/// 点歌页：顶部系统搜索栏 + 热门歌手 + 全部/伴奏/原唱筛选 + 结果列表（点行进听歌，行内 +选）
 final class SearchViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, UISearchBarDelegate {
 
     private let api = MusicAPI()
     private let segmented = UISegmentedControl(items: ["全部", "伴奏", "原唱"])
     private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let artistBar = UIScrollView()
+    private let artistStack = UIStackView()
+    private let hotArtists = ["周杰伦", "林俊杰", "陈奕迅", "王力宏", "薛之谦",
+                              "毛不易", "刘德华", "张学友", "邓紫棋", "五月天"]
 
     private lazy var searchController: UISearchController = {
         let sc = UISearchController(searchResultsController: nil)
@@ -54,13 +58,21 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
 
+        // 热门歌手横向条
+        buildArtistBar()
+
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             segmented.topAnchor.constraint(equalTo: safe.topAnchor, constant: 6),
             segmented.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             segmented.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
-            table.topAnchor.constraint(equalTo: segmented.bottomAnchor, constant: 2),
+            artistBar.topAnchor.constraint(equalTo: segmented.bottomAnchor, constant: 10),
+            artistBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            artistBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            artistBar.heightAnchor.constraint(equalToConstant: 40),
+
+            table.topAnchor.constraint(equalTo: artistBar.bottomAnchor, constant: 6),
             table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -71,6 +83,58 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
         // 伴奏索引：进点歌页时拉一次（有落盘缓存则秒开）
         MusicAPI.shared.loadAccIndex()
+    }
+
+    // MARK: - 热门歌手
+    private func buildArtistBar() {
+        artistBar.showsHorizontalScrollIndicator = false
+        artistBar.translatesAutoresizingMaskIntoConstraints = false
+        artistStack.axis = .horizontal
+        artistStack.spacing = 8
+        artistStack.alignment = .center
+        artistStack.translatesAutoresizingMaskIntoConstraints = false
+        artistBar.addSubview(artistStack)
+
+        let tip = UILabel()
+        tip.text = "热门歌手"
+        tip.font = .systemFont(ofSize: 12, weight: .semibold)
+        tip.textColor = Theme2.textSecondary
+        artistStack.addArrangedSubview(tip)
+
+        for name in hotArtists {
+            let b = UIButton(type: .system)
+            var c = UIButton.Configuration.tinted()
+            c.title = name
+            c.cornerStyle = .capsule
+            c.baseForegroundColor = Theme2.violet
+            c.background = UIBackgroundConfiguration.clear()
+            c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+            b.configuration = c
+            b.layer.cornerRadius = 15
+            b.layer.borderWidth = 1
+            b.layer.borderColor = Theme2.violet.withAlphaComponent(0.35).cgColor
+            b.clipsToBounds = true
+            b.tag = hotArtists.firstIndex(of: name) ?? 0
+            b.addTarget(self, action: #selector(artistTapped(_:)), for: .touchUpInside)
+            artistStack.addArrangedSubview(b)
+        }
+
+        NSLayoutConstraint.activate([
+            artistStack.topAnchor.constraint(equalTo: artistBar.topAnchor),
+            artistStack.bottomAnchor.constraint(equalTo: artistBar.bottomAnchor),
+            artistStack.leadingAnchor.constraint(equalTo: artistBar.leadingAnchor, constant: 20),
+            artistStack.trailingAnchor.constraint(equalTo: artistBar.trailingAnchor, constant: -20),
+            artistStack.heightAnchor.constraint(equalTo: artistBar.heightAnchor)
+        ])
+    }
+
+    @objc private func artistTapped(_ b: UIButton) {
+        guard b.tag < hotArtists.count else { return }
+        let name = hotArtists[b.tag]
+        searchController.searchBar.text = name
+        pending?.cancel()
+        runSearch(name)
+        searchController.searchBar.resignFirstResponder()
     }
 
     func activateSearch() {
@@ -169,7 +233,7 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
             }
             return "这个分类下没有歌\n切到「全部」看看"
         }
-        return "输入歌名或歌手，边打字边出结果\n搜到后点「唱」用伴奏，点「听」听原唱"
+        return "输入歌名或歌手，边打字边出结果\n点歌曲直接听歌，想唱在听歌页点麦克风"
     }
 
     // MARK: - 表格
@@ -178,21 +242,12 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "song", for: indexPath) as! SongRowCell
+        Theme2.styleCell(cell)
         let s = songs[indexPath.row]
         let hasAcc = !s.isAccompaniment && AccIndex.url(for: s.title) != nil
         cell.configure(title: s.title, artist: s.artist, duration: s.duration, hasAcc: hasAcc,
                        isFakeAcc: s.isAccompaniment && !hasAcc)
 
-        cell.onSing = { [weak self] in
-            guard let self = self else { return }
-            self.navigationController?.pushViewController(PlayerViewController(song: s), animated: true)
-        }
-        cell.onListen = { [weak self] in
-            guard let self = self else { return }
-            // 听：进听歌页（听为主 + 麦克风一键进唱）
-            let vc = ListeningViewController(song: s, queue: self.songs)
-            self.navigationController?.pushViewController(vc, animated: true)
-        }
         cell.onAdd = { [weak self] in
             guard let self = self else { return }
             let added = SelectedStore.add(s)
@@ -207,19 +262,17 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard indexPath.row < songs.count else { return }
-        navigationController?.pushViewController(PlayerViewController(song: songs[indexPath.row]), animated: true)
+        // 点歌曲直接进听歌页；要唱在听歌页点右上角麦克风进入
+        let vc = ListeningViewController(song: songs[indexPath.row], queue: songs)
+        navigationController?.pushViewController(vc, animated: true)
     }
 }
 
 private final class SongRowCell: UITableViewCell {
-    var onSing: (() -> Void)?
-    var onListen: (() -> Void)?
     var onAdd: (() -> Void)?
 
     private let titleLabel = UILabel()
     private let subLabel = UILabel()
-    private let singBtn = UIButton(type: .system)
-    private let listenBtn = UIButton(type: .system)
     private let addBtn = UIButton(type: .system)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -232,46 +285,34 @@ private final class SongRowCell: UITableViewCell {
         subLabel.textColor = Theme2.textSecondary
         subLabel.numberOfLines = 1
 
-        singBtn.setTitle("唱", for: .normal)
-        listenBtn.setTitle("听", for: .normal)
         addBtn.setImage(UIImage(systemName: "plus.circle"), for: .normal)
-        for b in [singBtn, listenBtn, addBtn] {
-            var c = UIButton.Configuration.tinted()
-            c.cornerStyle = .capsule
-            c.baseForegroundColor = Theme2.violetLt
-            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 11, bottom: 4, trailing: 11)
-            b.configuration = c
-        }
-        var sc = UIButton.Configuration.filled()
-        sc.title = "唱"
-        sc.cornerStyle = .capsule
-        sc.baseBackgroundColor = Theme2.violet
-        sc.baseForegroundColor = .white
-        sc.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
-        singBtn.configuration = sc
-        singBtn.addTarget(self, action: #selector(sing), for: .touchUpInside)
-        listenBtn.addTarget(self, action: #selector(listen), for: .touchUpInside)
+        var c = UIButton.Configuration.tinted()
+        c.cornerStyle = .capsule
+        c.baseForegroundColor = Theme2.violet
+        c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11)
+        addBtn.configuration = c
+        addBtn.layer.cornerRadius = 12
+        addBtn.layer.borderWidth = 1
+        addBtn.layer.borderColor = Theme2.violet.withAlphaComponent(0.4).cgColor
+        addBtn.clipsToBounds = true
         addBtn.addTarget(self, action: #selector(add), for: .touchUpInside)
 
         let textStack = UIStackView(arrangedSubviews: [titleLabel, subLabel])
         textStack.axis = .vertical
         textStack.spacing = 2
-        let btnStack = UIStackView(arrangedSubviews: [singBtn, listenBtn, addBtn])
-        btnStack.axis = .horizontal
-        btnStack.spacing = 5
-        let root = UIStackView(arrangedSubviews: [textStack, btnStack])
+        let root = UIStackView(arrangedSubviews: [textStack, addBtn])
         root.axis = .horizontal
         root.alignment = .center
         root.spacing = 8
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             root.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
         ])
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -281,7 +322,5 @@ private final class SongRowCell: UITableViewCell {
         let prefix = hasAcc ? "有伴奏 · " : (isFakeAcc ? "无真伴奏 · " : "")
         subLabel.text = prefix + [artist, duration].filter { !$0.isEmpty }.joined(separator: " · ")
     }
-    @objc private func sing() { onSing?() }
-    @objc private func listen() { onListen?() }
     @objc private func add() { onAdd?() }
 }
