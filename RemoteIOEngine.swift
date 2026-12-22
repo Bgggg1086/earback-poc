@@ -228,6 +228,9 @@ final class RemoteIOEngine {
     private func handle(frames: Int, ioData: UnsafeMutablePointer<AudioBufferList>?) {
         guard let ioData = ioData else { return }
         let bufCount = Int(ioData.pointee.mNumberBuffers)
+        // 录音状态供闭包内外共用（闭包结束后写盘仍会用到）
+        let isRecordingNow = recorder?.isRecording == true
+        let isMixRecordingNow = isRecordingNow && mixRecorder?.isRecording == true
         // Xcode 27 / Swift 6.2 临时指针限制：不能把 &ioData.pointee.mBuffers 直接存进 UnsafeMutableBufferPointer，
         // 用 withUnsafeMutablePointer 包住整个作用域，bufs[bi] 访问连续的多路输出 buffer。
         withUnsafeMutablePointer(to: &ioData.pointee.mBuffers) { bufs in
@@ -246,8 +249,6 @@ final class RemoteIOEngine {
             return
         }
 
-        let isRecordingNow = recorder?.isRecording == true
-        let isMixRecordingNow = isRecordingNow && mixRecorder?.isRecording == true
         let mixOn = liveMixEnabled && accSamples != nil
         // 确保预分配缓冲够大（正常 2ms=96 帧，4096 足够；极端情况扩容不常发生）
         if recordBuf.count < frames { recordBuf = [Float](repeating: 0, count: frames) }
