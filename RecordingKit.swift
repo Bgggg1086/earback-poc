@@ -179,9 +179,12 @@ enum RecordingStore {
     /// 所有录音，按开始时间倒序
     static func allTakes() -> [TakeMeta] {
         ensureRoot()
-        guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
+        guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey]) else { return [] }
         var out: [TakeMeta] = []
-        for d in dirs where d.hasDirectoryPath {
+        for d in dirs {
+            // Xcode 27：URL.isDirectory 已不可用，改用 resourceValues
+            let isDir = (try? d.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard isDir else { continue }
             if let m = loadMeta(takeId: d.lastPathComponent) { out.append(m) }
         }
         return out.sorted { $0.startedAt > $1.startedAt }
