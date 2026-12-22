@@ -12,7 +12,8 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         sc.searchResultsUpdater = self
         sc.obscuresBackgroundDuringPresentation = false
         sc.searchBar.delegate = self
-        sc.searchBar.placeholder = "歌名 / 歌手，如：晴天"
+        sc.searchBar.placeholder = "搜索歌曲、歌手"
+        sc.searchBar.tintColor = Theme2.violetLt
         sc.searchBar.autocapitalizationType = .none
         sc.searchBar.autocorrectionType = .no
         sc.searchBar.returnKeyType = .search
@@ -31,21 +32,23 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "点歌"
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
         navigationItem.searchController = searchController
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
 
         segmented.selectedSegmentIndex = 0
+        segmented.selectedSegmentTintColor = Theme2.violet
         segmented.addTarget(self, action: #selector(scopeChanged), for: .valueChanged)
         segmented.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(segmented)
 
         table.dataSource = self
         table.delegate = self
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = .clear
         table.rowHeight = 68
         table.keyboardDismissMode = .onDrag
+        table.separatorColor = Theme2.glassBorder
         table.separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
         table.register(SongRowCell.self, forCellReuseIdentifier: "song")
         table.translatesAutoresizingMaskIntoConstraints = false
@@ -223,9 +226,10 @@ private final class SongRowCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.textColor = Theme2.textPrimary
         titleLabel.numberOfLines = 1
         subLabel.font = .systemFont(ofSize: 12)
-        subLabel.textColor = .secondaryLabel
+        subLabel.textColor = Theme2.textSecondary
         subLabel.numberOfLines = 1
 
         singBtn.setTitle("唱", for: .normal)
@@ -234,9 +238,17 @@ private final class SongRowCell: UITableViewCell {
         for b in [singBtn, listenBtn, addBtn] {
             var c = UIButton.Configuration.tinted()
             c.cornerStyle = .capsule
+            c.baseForegroundColor = Theme2.violetLt
             c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 11, bottom: 4, trailing: 11)
             b.configuration = c
         }
+        var sc = UIButton.Configuration.filled()
+        sc.title = "唱"
+        sc.cornerStyle = .capsule
+        sc.baseBackgroundColor = Theme2.violet
+        sc.baseForegroundColor = .white
+        sc.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
+        singBtn.configuration = sc
         singBtn.addTarget(self, action: #selector(sing), for: .touchUpInside)
         listenBtn.addTarget(self, action: #selector(listen), for: .touchUpInside)
         addBtn.addTarget(self, action: #selector(add), for: .touchUpInside)

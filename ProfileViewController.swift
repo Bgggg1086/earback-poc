@@ -9,19 +9,19 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
     private var lastSong: Song?
 
-    private enum Section: Int, CaseIterable { case library, earback, recent, server, cache, about }
+    private enum Section: Int, CaseIterable { case library, skin, earback, recent, server, cache, about }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "我的"
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = Theme2.bgDeep
 
-        earbackSwitch.onTintColor = Theme.accent
+        earbackSwitch.onTintColor = Theme2.violet
         earbackSwitch.addTarget(self, action: #selector(earbackSwitchChanged), for: .valueChanged)
 
         table.dataSource = self
         table.delegate = self
-        table.backgroundColor = .systemGroupedBackground
+        table.backgroundColor = .clear
         table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
@@ -56,6 +56,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section) ?? .about {
         case .library: return 3
+        case .skin: return 1
         case .earback: return 2
         case .recent: return 1
         case .server: return 1
@@ -67,6 +68,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section) ?? .about {
         case .library: return "音乐库"
+        case .skin: return "外观"
         case .earback: return "耳返"
         case .recent: return "最近开唱"
         case .server: return "音乐服务"
@@ -102,8 +104,8 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         cell.selectionStyle = .none
 
         var content = UIListContentConfiguration.valueCell()
-        content.textProperties.color = .label
-        content.secondaryTextProperties.color = .secondaryLabel
+        content.textProperties.color = Theme2.textPrimary
+        content.secondaryTextProperties.color = Theme2.textSecondary
 
         switch sec {
         case .library:
@@ -112,12 +114,12 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             switch indexPath.row {
             case 0:
                 content.image = UIImage(systemName: "internaldrive")
-                content.imageProperties.tintColor = Theme.accent
+                content.imageProperties.tintColor = Theme2.violetLt
                 content.text = "本地音乐"
                 content.secondaryText = "\(MediaStore.shared.pinnedSongs().count) 首 · 离线可听可唱"
             case 1:
                 content.image = UIImage(systemName: "music.note.list")
-                content.imageProperties.tintColor = Theme.accent
+                content.imageProperties.tintColor = Theme2.violetLt
                 content.text = "我的歌单"
                 content.secondaryText = "\(FavStore.shared.playlists.count) 张歌单"
             default:
@@ -126,6 +128,14 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
                 content.text = "我喜欢的"
                 content.secondaryText = "\(FavStore.shared.favs.count) 首"
             }
+
+        case .skin:
+            content.image = UIImage(systemName: "paintpalette")
+            content.imageProperties.tintColor = Theme2.accent
+            content.text = "主题换肤"
+            content.secondaryText = SkinManager.current.rawValue + " · " + SkinManager.current.desc
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
 
         case .earback:
             content.text = "默认开启耳返"
@@ -137,7 +147,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         case .recent:
             if let s = lastSong {
                 content.image = UIImage(systemName: "clock.arrow.circlepath")
-                content.imageProperties.tintColor = Theme.accent
+                content.imageProperties.tintColor = Theme2.violetLt
                 content.text = s.title
                 content.secondaryText = s.artist.isEmpty ? "点击继续开唱" : s.artist
                 cell.accessoryType = .disclosureIndicator
@@ -149,7 +159,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
 
         case .server:
             content.image = UIImage(systemName: "server.rack")
-            content.imageProperties.tintColor = Theme.accent
+            content.imageProperties.tintColor = Theme2.violetLt
             content.text = "服务器配置"
             content.secondaryText = hostOnly(ServerConfig.base)
             cell.accessoryType = .disclosureIndicator
@@ -160,7 +170,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             let mb = Double(st.bytes) / 1024 / 1024
             if indexPath.row == 0 {
                 content.image = UIImage(systemName: "internaldrive")
-                content.imageProperties.tintColor = Theme.accent
+                content.imageProperties.tintColor = Theme2.violetLt
                 content.text = "已缓存 \(st.count) 首"
                 content.secondaryText = String(format: "已用 %.1f MB / 上限 2048 MB", mb)
                 cell.selectionStyle = .none
@@ -170,7 +180,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
                 content.text = "清除歌曲缓存"
                 content.secondaryText = st.count == 0 ? "暂无缓存" : "释放 \(String(format: "%.1f", mb)) MB（不影响已录歌曲）"
                 cell.selectionStyle = st.count == 0 ? .none : .default
-                content.textProperties.color = st.count == 0 ? .secondaryLabel : .systemRed
+                content.textProperties.color = st.count == 0 ? Theme2.textSecondary : Theme2.Player.accentRed
             }
 
         case .about:
@@ -205,6 +215,8 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
             if let s = lastSong {
                 navigationController?.pushViewController(PlayerViewController(song: s), animated: true)
             }
+        case .skin:
+            showSkinPicker()
         case .server:
             showSettings()
         case .cache:
@@ -220,6 +232,28 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         default:
             break
         }
+    }
+
+    // MARK: - 主题换肤
+
+    private func showSkinPicker() {
+        let sheet = UIAlertController(title: "主题换肤",
+                                      message: "选一套配色，切换后自动重新载入界面。",
+                                      preferredStyle: .actionSheet)
+        for skin in Skin.allCases {
+            let mark = skin == SkinManager.current ? " ✓" : ""
+            sheet.addAction(UIAlertAction(title: skin.rawValue + " · " + skin.desc + mark,
+                                          style: .default) { [weak self] _ in
+                guard skin != SkinManager.current else { return }
+                SkinManager.current = skin
+                // 重建根控制器后本页会被释放，无需手动 reload
+                _ = self
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = table
+        sheet.popoverPresentationController?.sourceRect = view.bounds
+        present(sheet, animated: true)
     }
 
     // MARK: - 服务器配置
@@ -288,7 +322,7 @@ private final class EarbackVolumeCell: UITableViewCell {
         titleLabel.text = "默认耳返音量"
         titleLabel.font = .preferredFont(forTextStyle: .body)
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.textColor = .label
+        titleLabel.textColor = Theme2.textPrimary
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -299,7 +333,7 @@ private final class EarbackVolumeCell: UITableViewCell {
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
 
         valueLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        valueLabel.textColor = .secondaryLabel
+        valueLabel.textColor = Theme2.textSecondary
         valueLabel.textAlignment = .right
         valueLabel.text = String(format: "%.1f", EarbackPrefs.volume)
 

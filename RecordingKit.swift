@@ -133,6 +133,19 @@ struct TakeMeta: Codable {
     var reverb: Double? = nil
     /// 录唱时使用的返听音效预设 id（导出时复现同一套 FX 链）
     var fxPresetId: String? = nil
+
+    // MARK: - 用户可编辑的作品信息（已录页右上角 ✎ 编辑）
+    /// 作品自定义标题（nil = 用 song.title 默认）
+    var customTitle: String? = nil
+    /// 作品说明 / 文案（发布时展示）
+    var note: String? = nil
+    /// 标签（空格分隔，如"抒情 民谣 cover"）
+    var tags: String? = nil
+    /// 用户编辑过信息的时间戳
+    var infoEditedAt: String? = nil
+
+    /// 展示用标题（优先自定义）
+    var displayTitle: String { customTitle ?? title }
 }
 
 enum RecordingStore {
@@ -221,6 +234,38 @@ enum RecordingStore {
     /// 混音成品固定为 MP3（分享要求）
     static func mixURL(takeId: String) -> URL {
         takeDir(takeId: takeId).appendingPathComponent("mix.mp3")
+    }
+
+    /// 边录边混音的成品轨（48k mono CAF，录完即可转 MP3，不必再离线 renderMix）
+    static func liveMixURL(takeId: String) -> URL {
+        takeDir(takeId: takeId).appendingPathComponent("live_mix.caf")
+    }
+
+    /// 有实时混音成品轨（录唱时已把伴奏+人声混好）
+    static func hasLiveMix(takeId: String) -> Bool {
+        guard let s = AudioIO.readMono48k(url: liveMixURL(takeId: takeId)), !s.isEmpty else { return false }
+        return true
+    }
+
+    /// 跳过前奏时，成品混音轨前面补上对应的伴奏（干轨补静音，成品轨补真伴奏，保证两者时间轴一致）
+    static func padLiveMixLeadingAcc(takeId: String, seconds: Double, accURL: URL?) {
+        guard seconds > 0.02, let acc = accURL.flatMap({ AudioIO.readMono48k(url: $0) }), !acc.isEmpty else { return }
+        let url = liveMixURL(takeId: takeId)
+        guard let raw = AudioIO.readMono48k(url: url), !raw.isEmpty else { return }
+        let padCount = min(Int(seconds * AudioIO.sr), acc.count)
+        guard padCount > 0 else { return }
+        var padded = Array(acc.prefix(padCount))
+        padded.append(contentsOf: raw)
+        _ = AudioIO.writeCAF(padded, to: url)
+    }
+
+    /// 实时混音成品轨 → MP3（分享用）。优先用录制时混好的成品，避免逐句重录后重复渲染。
+    @discardableResult
+    static func exportLiveMixToMP3(takeId: String) -> URL? {
+        let mp3 = mixURL(takeId: takeId)
+        if FileManager.default.fileExists(atPath: mp3.path) { return mp3 }
+        guard let s = AudioIO.readMono48k(url: liveMixURL(takeId: takeId)), !s.isEmpty else { return nil }
+        return MP3Encoder.encode(samples: s, sampleRate: 48000, bitrate: 128, to: mp3) ? mp3 : nil
     }
 
     /// 分享用文件：优先 MP3 混音；不存在时尝试即时生成 MP3，失败才退回原始人声

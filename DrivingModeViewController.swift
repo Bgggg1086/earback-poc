@@ -80,7 +80,7 @@ final class DrivingModeViewController: UIViewController, AVAudioPlayerDelegate {
         titleLabel.textColor = .white
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 2
-        titleLabel.text = "Singing"
+        titleLabel.text = "Melody"
 
         artistLabel.font = .systemFont(ofSize: 17, weight: .medium)
         artistLabel.textColor = Theme2.textSecondary

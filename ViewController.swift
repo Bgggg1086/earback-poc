@@ -1,13 +1,9 @@
 import UIKit
 
-// MARK: - 品牌主题色（紫色复古话筒）
+// MARK: - 品牌主题色（跟随当前皮肤；默认暖黄红=图标配色）
 
 enum Theme {
-    static let accent = UIColor { tc in
-        tc.userInterfaceStyle == .dark
-            ? UIColor(red: 0.64, green: 0.57, blue: 1.0, alpha: 1)
-            : UIColor(red: 0.42, green: 0.33, blue: 0.93, alpha: 1)
-    }
+    static var accent: UIColor { SkinManager.palette.accent }
 }
 
 /// 根控制器：底部五个 Tab —— 发现 / 点歌 / 已选 / 已录 / 我的

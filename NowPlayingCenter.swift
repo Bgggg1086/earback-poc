@@ -66,7 +66,7 @@ final class NowPlayingCenter {
               artwork: UIImage? = nil) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
-            MPMediaItemPropertyArtist: song.artist.isEmpty ? "Singing" : song.artist,
+            MPMediaItemPropertyArtist: song.artist.isEmpty ? "Melody" : song.artist,
             MPMediaItemPropertyAlbumTitle: song.album,
             MPMediaItemPropertyPlaybackDuration: max(duration, 0),
             MPNowPlayingInfoPropertyElapsedPlaybackTime: max(elapsed, 0),

@@ -1,11 +1,11 @@
 import UIKit
 import AVFoundation
 
-/// 逐句编辑页：点某一句「重唱」→ 伴奏从该句前 2 秒起播 → 自动开始录这一句 → 替换原句并重拼人声；
+/// 逐句编辑页：点某一句「重唱」→ 3 秒倒计时 → 伴奏从该句前 1 秒起播并开始录这一句 → 替换原句并重拼人声；
 /// 混响滑杆实时改变试听效果；「保存混音」导出 MP3 供分享。
 final class TakeEditorViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, AVAudioPlayerDelegate {
 
-    private enum Stage { case idle, preroll, recording }
+    private enum Stage { case idle, countdown, preroll, recording }
 
     private var meta: TakeMeta
     private let song: Song
@@ -54,6 +54,18 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
     private var retakeWin: (segment: Int, start: Double, end: Double)?
     private var retakeTimer: Timer?
     private var retakeStartDate: Date?
+    private var countdownTimer: Timer?
+    private let countdownLabel = UILabel()   // 3-2-1 大字倒计时
+    private var pendingRetake: (line: Int, win: (segment: Int, start: Double, end: Double))?
+
+    // 重录片段：标准音参考线 + 实时音准评分（与演唱页同款）
+    private let pitchLine = PitchLineView()
+    private let retakeScoreLabel = UILabel()
+    private let scorer = ScoreEngine()
+    private var pitchTracker: PitchTracker?
+    private var melody: Melody?
+    private var liveAccum: Float = 0
+    private var liveCount: Int = 0
 
     init(meta: TakeMeta, deleteOnExit: Bool = false) {
         self.meta = meta
@@ -70,7 +82,10 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
 
     deinit {
         retakeTimer?.invalidate()
+        countdownTimer?.invalidate()
         previewTimer?.invalidate()
+        pitchTracker?.stop()
+        engine.pitchTracker = nil
         engine.recorder = nil
         engine.stop()
         mixPlayer.stop()
@@ -212,6 +227,46 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
             shareBtn.leadingAnchor.constraint(equalTo: saveBtn.trailingAnchor, constant: 10),
             shareBtn.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -16)
         ])
+
+        // 3-2-1 倒计时大字（覆盖全屏，默认隐藏）
+        countdownLabel.font = .systemFont(ofSize: 96, weight: .bold)
+        countdownLabel.textColor = .white
+        countdownLabel.textAlignment = .center
+        countdownLabel.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        countdownLabel.layer.cornerRadius = 24
+        countdownLabel.layer.cornerCurve = .continuous
+        countdownLabel.clipsToBounds = true
+        countdownLabel.isHidden = true
+        countdownLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(countdownLabel)
+        NSLayoutConstraint.activate([
+            countdownLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            countdownLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            countdownLabel.widthAnchor.constraint(equalToConstant: 180),
+            countdownLabel.heightAnchor.constraint(equalToConstant: 180)
+        ])
+
+        // 重唱时的标准音参考线 + 实时音准分（与演唱页同款，放在最上方，重唱时才显示）
+        pitchLine.isHidden = true
+        pitchLine.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pitchLine)
+        retakeScoreLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        retakeScoreLabel.textColor = Theme.accent
+        retakeScoreLabel.textAlignment = .center
+        retakeScoreLabel.text = "标准音参考 · 实时音准 —"
+        retakeScoreLabel.isHidden = true
+        retakeScoreLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(retakeScoreLabel)
+        NSLayoutConstraint.activate([
+            pitchLine.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            pitchLine.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            pitchLine.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            pitchLine.heightAnchor.constraint(equalToConstant: 54),
+            retakeScoreLabel.topAnchor.constraint(equalTo: pitchLine.bottomAnchor, constant: 2),
+            retakeScoreLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            retakeScoreLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20)
+        ])
+
         updatePlayIcon(false)
     }
 
@@ -225,7 +280,7 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         headerSub.numberOfLines = 2
         let total = meta.totalScore.map { "总分 \($0) · \(meta.grade ?? "")" } ?? "未评分"
         let d = displayDate(meta.startedAt)
-        headerSub.text = "\(meta.artist) · \(d) · \(Int(meta.durationSec))秒 · \(total)\n点任意一句即可重唱该句；下方选格式导出（MP3 128K / WAV 无损）+ LRC + 封面"
+        headerSub.text = "\(meta.artist) · \(d) · \(Int(meta.durationSec))秒 · \(total)\n点任意一句「重唱」→ 3 秒倒计时 → 从这句前 1 秒起录；下方选格式导出（MP3 128K / WAV 无损）+ LRC + 封面"
         for v in [headerTitle, headerSub] {
             header.addSubview(v)
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -304,6 +359,13 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
                 var accSrc: URL?
                 if case .success(let ps) = result {
                     accSrc = ps.accLocal ?? ps.origLocal
+                    // 重唱标准音参考：从原唱提取旋律（本机 YIN，落盘缓存），供音高线+实时音准
+                    if let orig = ps.origLocal {
+                        let key = self.song.id.isEmpty ? self.song.title : self.song.id
+                        MelodyStore.ensure(origURL: orig, key: key) { [weak self] m in
+                            DispatchQueue.main.async { self?.melody = m }
+                        }
+                    }
                     // 老录音没存歌词 → 用接口补上，才能按句重唱
                     if (self.meta.lyricRaw ?? "").isEmpty, !ps.sources.lyric.isEmpty {
                         self.meta.lyricRaw = ps.sources.lyric
@@ -359,6 +421,11 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
     // MARK: - 试听
 
     @objc private func playTapped() {
+        if stage == .countdown {
+            cancelRetake()
+            setStatus("已取消重唱")
+            return
+        }
         if stage != .idle {
             finishRetake()
             return
@@ -421,11 +488,11 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         case .undetermined:
             s.requestRecordPermission { granted in
                 DispatchQueue.main.async {
-                    if granted { action() } else { self.showAlert("需要麦克风权限才能重唱：请到 系统设置 > Singing 打开") }
+                    if granted { action() } else { self.showAlert("需要麦克风权限才能重唱：请到 系统设置 > Melody 打开") }
                 }
             }
         case .denied:
-            showAlert("需要麦克风权限才能重唱：请到 系统设置 > Singing 打开")
+            showAlert("需要麦克风权限才能重唱：请到 系统设置 > Melody 打开")
         @unknown default:
             break
         }
@@ -440,7 +507,37 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
             showAlert("这一句太靠后或太短，暂时无法单独重唱")
             return
         }
-        checkMic { [weak self] in self?.beginRetake(line: line, win: win) }
+        checkMic { [weak self] in self?.startCountdown(line: line, win: win) }
+    }
+
+    /// 3 秒倒计时 → 结束再真正开始（伴奏从这句前 1 秒起播并录音）
+    private func startCountdown(line: Int, win: (segment: Int, start: Double, end: Double)) {
+        guard stage == .idle else { return }
+        pendingRetake = (line, win)
+        stage = .countdown
+        countdownLabel.isHidden = false
+        setStatus("准备重唱第 \(line + 1) 句 · 3 秒后开始")
+        var n = 3
+        countdownLabel.text = "\(n)"
+        countdownTimer?.invalidate()
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            n -= 1
+            if n > 0 {
+                self.countdownLabel.text = "\(n)"
+            } else {
+                t.invalidate()
+                self.countdownTimer = nil
+                self.countdownLabel.isHidden = true
+                self.countdownLabel.text = "开唱"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    self?.countdownLabel.isHidden = true
+                }
+                guard let p = self.pendingRetake else { return }
+                self.pendingRetake = nil
+                self.beginRetake(line: p.line, win: p.win)
+            }
+        }
     }
 
     private func beginRetake(line: Int, win: (segment: Int, start: Double, end: Double)) {
@@ -455,7 +552,7 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
             showAlert("录音启动失败：\(error.localizedDescription)")
             return
         }
-        let preRoll = 2.0
+        let preRoll = 1.0   // 从这句前 1 秒起播并开始录音
         let playFrom = max(0, win.start - preRoll)
         accPlayer?.stop()
         accPlayer = nil
@@ -471,6 +568,27 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         retakeWin = win
         stage = .preroll
         retakeStartDate = Date()
+
+        // 标准音参考线 + 实时音准：挂音高跟踪器，显示音高线
+        pitchTracker = PitchTracker()
+        engine.pitchTracker = pitchTracker
+        pitchTracker?.start()
+        pitchLine.melody = melody
+        pitchLine.isRecording = true
+        pitchLine.startFresh()
+        pitchLine.isHidden = false
+        retakeScoreLabel.isHidden = false
+        liveAccum = 0; liveCount = 0
+        // 给当前句设置参考旋律（供音准打分）
+        let start = lineStarts[line]
+        let end: Double = line + 1 < lineStarts.count ? lineStarts[line + 1] : start + 4.0
+        if let ref = MelodyStore.lineRef(melody: melody, lineStart: start, lineEnd: end) {
+            scorer.setReference(frames: ref.frames, start: ref.start, hop: ref.hop)
+        } else {
+            scorer.setReference(frames: [], start: 0, hop: 0)
+        }
+        retakeScoreLabel.text = melody == nil ? "标准音参考 · 正在提取原唱旋律…" : "黄线=原唱 · 红线=你唱"
+
         var cfg = playBtn.configuration ?? UIButton.Configuration.filled()
         cfg.image = UIImage(systemName: "stop.fill",
                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold))
@@ -491,25 +609,69 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
             songT = p.currentTime
         } else {
             let elapsed = retakeStartDate.map { Date().timeIntervalSince($0) } ?? 0
-            songT = max(0, win.start - 2.0) + elapsed
+            songT = max(0, win.start - 1.0) + elapsed
         }
-        if stage == .preroll && songT >= win.start {
+        if stage == .preroll && songT >= win.start - 1.0 {
             do {
                 try recorder.start(at: RecordingStore.takeDir(takeId: meta.takeId).appendingPathComponent("retake_tmp.caf"))
                 stage = .recording
-                setStatus("● 正在重唱第 \((retakeLine ?? 0) + 1) 句，跟着伴奏唱完这一句（点红色按钮提前结束）")
+                setStatus("● 正在重唱第 \((retakeLine ?? 0) + 1) 句（含句前 1 秒），跟着伴奏唱完这一句（点红色按钮提前结束）")
             } catch {
                 finishRetake()
             }
         } else if stage == .recording && songT >= win.end {
             finishRetake()
         }
+
+        // 标准音参考线 + 实时音准推进（与演唱页同款）
+        if stage == .preroll || stage == .recording {
+            let latest = pitchTracker?.latest()
+            let midi = latest?.midi ?? 0
+            pitchLine.appendUser(t: songT, midi: midi)
+            if stage == .recording, midi > 40 {
+                scorer.samplePitch(t: songT, midi: midi)
+                if let acc = livePitchScore(at: songT, midi: midi) {
+                    liveAccum += acc
+                    liveCount += 1
+                    let pct = Int((liveAccum / Float(max(1, liveCount))) * 100)
+                    retakeScoreLabel.text = "实时音准 \(pct)% · 唱完结算进这一句分数"
+                }
+            }
+            pitchLine.update(time: songT)
+        }
+    }
+
+    /// 重唱实时音准：用户音高 vs 参考旋律（八度折叠），0~1
+    private func livePitchScore(at t: Double, midi: Float) -> Float? {
+        guard let mel = melody, mel.hopMs > 0, !mel.frames.isEmpty else { return nil }
+        let hop = Double(mel.hopMs) / 1000.0
+        let idx = Int((t / hop).rounded())
+        guard idx >= 0, idx < mel.frames.count else { return nil }
+        let r = mel.frames[idx]
+        guard r > 0 else { return nil }
+        var u = midi
+        while u - r > 6 { u -= 12 }
+        while r - u > 6 { u += 12 }
+        let d = abs(u - r)
+        if d <= 0.5 { return 1.0 }
+        if d <= 1.0 { return 0.72 }
+        if d <= 2.0 { return 0.35 }
+        return 0.0
     }
 
     private func cancelRetake() {
         retakeTimer?.invalidate()
         retakeTimer = nil
+        countdownTimer?.invalidate()
+        countdownTimer = nil
+        countdownLabel.isHidden = true
+        pendingRetake = nil
         if stage == .recording { _ = recorder.stop() }
+        pitchTracker?.stop()
+        engine.pitchTracker = nil
+        pitchTracker = nil
+        pitchLine.isHidden = true
+        retakeScoreLabel.isHidden = true
         accPlayer?.stop()
         accPlayer = nil
         engine.recorder = nil
@@ -524,8 +686,19 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
         guard stage != .idle else { return }
         retakeTimer?.invalidate()
         retakeTimer = nil
+        countdownTimer?.invalidate()   // 防止倒计时回调残留触发二次 beginRetake
+        countdownTimer = nil
+        countdownLabel.isHidden = true
+        pendingRetake = nil
         let wasRecording = stage == .recording
         if wasRecording { _ = recorder.stop() }
+        // 冻结本次重唱的音准分（stop 前先取平均分）
+        let pitchScore: Int? = liveCount > 0 ? Int((liveAccum / Float(liveCount)) * 100) : nil
+        pitchTracker?.stop()
+        engine.pitchTracker = nil
+        pitchTracker = nil
+        pitchLine.isHidden = true
+        retakeScoreLabel.isHidden = true
         accPlayer?.stop()
         accPlayer = nil
         engine.recorder = nil
@@ -553,20 +726,28 @@ final class TakeEditorViewController: UIViewController, UITableViewDataSource, U
                 }
                 return
             }
-            // 保持分段时长与原时间线完全一致：不足补静音，超出截断
-            let want = max(1, Int((win.end - win.start) * AudioIO.sr))
-            var seg = raw
+            // 录音从这句前 1 秒开始，先丢掉开头 1 秒前奏，再对齐原句时间线
+            let sr = AudioIO.sr
+            let preRoll = Int(1.0 * Double(sr))
+            var seg = raw.count > preRoll ? Array(raw.dropFirst(preRoll)) : []
+            let want = max(1, Int((win.end - win.start) * sr))
             if seg.count > want {
                 seg = Array(seg.prefix(want))
             } else if seg.count < want {
                 seg.append(contentsOf: [Float](repeating: 0, count: want - seg.count))
             }
             var newScore: Int?
-            var sum: Double = 0
-            for s in seg { sum += Double(s * s) }
-            let rms = sqrt(sum / Double(seg.count))
-            let loud = min(1.0, rms / 0.12)
-            newScore = max(0, min(100, Int((55.0 + 45.0 * loud).rounded())))
+            if let ps = pitchScore {
+                // 优先用实时音准分（标准音参考对比得出）
+                newScore = max(0, min(100, ps))
+            } else {
+                // 兜底：没有参考旋律时用音量估算
+                var sum: Double = 0
+                for s in seg { sum += Double(s * s) }
+                let rms = sqrt(sum / Double(max(1, seg.count)))
+                let loud = min(1.0, rms / 0.12)
+                newScore = max(0, min(100, Int((55.0 + 45.0 * loud).rounded())))
+            }
             _ = RecordingStore.replaceSegment(takeId: takeId, index: win.segment, samples: seg)
             try? FileManager.default.removeItem(at: tmp)
             let work = RecordingStore.assembleWorkVocal(takeId: takeId)

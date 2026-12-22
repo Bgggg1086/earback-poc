@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import Photos
 
 /// 演唱页：伴奏/原唱切换 + 歌词逐行高亮 + 录音（倒计时/红点/电平）+ 句末评分 + 耳返开关/音量
 final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
@@ -7,7 +8,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private let song: Song
     private let api = MusicAPI()
     private let engine = RemoteIOEngine()
-    private let recorder = VocalRecorder()
+    private let recorder = VocalRecorder()          // 干轨：人声，供逐句重录
+    private let mixRecorder = VocalRecorder()       // 成品轨：伴奏+人声，录完即成品
+    private var decodedAcc: [Float]?                // 预解码伴奏 PCM（演唱时常驻内存）
+    private var liveMixActive = false               // 实时混音是否真正生效（生效才静音系统播放器）
     private let scorer = ScoreEngine()
 
     // 顶部信息
@@ -74,6 +78,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private let liveScoreLabel = UILabel()
     private let liveBar = UIProgressView(progressViewStyle: .bar)
     private let fxButton = UIButton(type: .system)
+    private let videoButton = UIButton(type: .system)   // 录制视频入口（图1）
+    private var videoSession: VideoRecordingSession?
+    private var videoConfig = VocalChainConfig.default
+    private var isVideoRecording = false
     private var wetOverride: Float?
     private var liveAccum: Float = 0
     private var liveCount: Int = 0
@@ -99,9 +107,11 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     deinit {
         timer?.invalidate()
         guideRealignTimer?.invalidate()
-        if recState != .idle && recorderStarted { _ = recorder.stop() }
+        if recState != .idle && recorderStarted { _ = recorder.stop(); _ = mixRecorder.stop() }
+        engine.disableLiveMix()
         player?.stop()
         engine.recorder = nil
+        engine.mixRecorder = nil
         engine.stop()
     }
 
@@ -189,6 +199,18 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         fxCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
         fxButton.configuration = fxCfg
         fxButton.addTarget(self, action: #selector(fxTapped), for: .touchUpInside)
+
+        // 录制视频入口（图1）：录像时仍可选择音效
+        var vidCfg = UIButton.Configuration.tinted()
+        vidCfg.title = "录视频"
+        vidCfg.image = UIImage(systemName: "video",
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        vidCfg.imagePadding = 4
+        vidCfg.cornerStyle = .capsule
+        vidCfg.baseForegroundColor = Theme.accent
+        vidCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
+        videoButton.configuration = vidCfg
+        videoButton.addTarget(self, action: #selector(videoTapped), for: .touchUpInside)
         pitchLine.melody = nil
 
         lyricScroll.showsVerticalScrollIndicator = false
@@ -306,7 +328,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         view.addSubview(countdownOverlay)
 
         let cardViews: [UIView] = [
-            timeLabel, fxButton, progressSlider, playButton, sourceSwitch, singButton,
+            timeLabel, fxButton, videoButton, progressSlider, playButton, sourceSwitch, singButton,
             recStatusLabel, levelView,
             earbackLabel, earbackSwitch,
             earbackVolumeLabel, earbackVolumeSlider, earbackVolumeValue
@@ -367,10 +389,12 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
             timeLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
             timeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            timeLabel.trailingAnchor.constraint(equalTo: fxButton.leadingAnchor, constant: -6),
+            timeLabel.trailingAnchor.constraint(lessThanOrEqualTo: fxButton.leadingAnchor, constant: -6),
 
-            fxButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            fxButton.trailingAnchor.constraint(equalTo: videoButton.leadingAnchor, constant: -6),
             fxButton.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+            videoButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            videoButton.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
 
             progressSlider.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 2),
             progressSlider.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
@@ -427,6 +451,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
         if !EarbackPrefs.enabled { earbackSwitch.isOn = false }
         engine.recorder = recorder
+        engine.mixRecorder = mixRecorder
         engine.pitchTracker = pitchTracker
         wetOverride = FXPresetStore.wetOverride
         engine.fx.apply(preset: FXPresetStore.selected, wetOverride: wetOverride)
@@ -446,18 +471,23 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func loadSong(preferAccompaniment prefer: Bool) {
         preferAccompaniment = prefer
+        deactivateLiveMix()
+        decodedAcc = nil
         loadToken += 1
         let token = loadToken
         let kindLabel = prefer ? "伴奏" : "原唱"
         setPlaceholder("正在准备\(kindLabel)…")
         timeLabel.text = "正在获取歌曲…"
 
-        media.prepare(song: song, preferAcc: prefer, progress: { [weak self] label, p in
+        // 点「唱」：整包（伴奏+原唱+歌词）全部下载到本地音乐后才开唱；本地已有则秒开不重复下。
+        // 听原唱（forceOriginal）仍用普通 prepare，原唱就绪即播，不阻塞。
+        let onProgress: (String, Double) -> Void = { [weak self] label, p in
             DispatchQueue.main.async {
                 guard let self = self, token == self.loadToken else { return }
-                self.timeLabel.text = String(format: "正在下载%@ %.0f%%", label, p * 100)
+                self.timeLabel.text = String(format: "正在下载整包·%@ %.0f%%（完成才能开唱）", label, p * 100)
             }
-        }) { [weak self] result in
+        }
+        let onDone: (Result<PreparedSong, Error>) -> Void = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self, token == self.loadToken else { return }
                 switch result {
@@ -468,6 +498,11 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
                     self.apply(ps, preferAcc: prefer)
                 }
             }
+        }
+        if prefer {
+            media.prepareForSinging(song: song, progress: onProgress, completion: onDone)
+        } else {
+            media.prepare(song: song, preferAcc: false, progress: onProgress, completion: onDone)
         }
     }
 
@@ -663,7 +698,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private func showMicDenied() {
         let alert = UIAlertController(
             title: "麦克风未授权",
-            message: "请到 系统设置 > Singing 打开麦克风权限后再开始唱。",
+            message: "请到 系统设置 > Melody 打开麦克风权限后再开始唱。",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
@@ -710,6 +745,8 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
 
     private func startArmFlow() {
         guard let p = self.player else { return }
+        // 边录边实时混音：后台预解码伴奏 PCM，前奏期间完成，不阻塞 UI
+        prepareLiveMixPCM()
         recState = .preroll
         recorderStarted = false
         recStartOffset = 0
@@ -793,12 +830,54 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         }
     }
 
+    /// 后台预解码伴奏 PCM。整首约 46MB，进演唱页后、前奏期间解码完成。
+    private func prepareLiveMixPCM() {
+        liveMixActive = false
+        decodedAcc = nil
+        let token = loadToken
+        guard let accURL = MediaStore.shared.localURL(song: song, kind: .acc) else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let samples = AudioIO.readMono48k(url: accURL)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, token == self.loadToken else { return }
+                self.decodedAcc = samples
+                // 前奏很短时录音可能已启动：此时补装伴奏并切到实时混音
+                if self.recState != .idle, self.recorderStarted { self.activateLiveMixIfReady() }
+            }
+        }
+    }
+
+    /// 伴奏就绪时切入实时混音：装伴奏、静音系统播放器（伴奏改由 RemoteIO 输出，避免双份）
+    private func activateLiveMixIfReady() {
+        guard !liveMixActive, recorderStarted, let acc = decodedAcc, !acc.isEmpty else { return }
+        engine.accMixVolume = MixPrefs.accVol
+        engine.voiceMixVolume = MixPrefs.voiceVol
+        engine.enableLiveMix(acc: acc, at: recStartOffset)
+        player?.volume = 0
+        // 导唱轨也走系统播放器，关闭导唱避免与混音里的伴奏打架（导唱本来就只在监听）
+        if guideOn { guidePlayer?.volume = 0 }
+        liveMixActive = true
+    }
+
+    /// 停止混音但保留解码缓存（seek 后会立即用新起点重新启用）
+    private func deactivateLiveMix() {
+        if liveMixActive {
+            engine.disableLiveMix()
+            player?.volume = MixPrefs.accVol
+            if guideOn { guidePlayer?.volume = 0.85 }
+        }
+        liveMixActive = false
+    }
+
     private func startRecorderNow(at songTime: TimeInterval) {
         guard let tid = currentTakeId else { return }
         do {
             try recorder.start(takeId: tid)
+            // 成品轨：伴奏+人声实时混音（48k mono CAF），录完即可转 MP3
+            try mixRecorder.start(at: RecordingStore.liveMixURL(takeId: tid))
             recStartOffset = max(0, songTime)
             recorderStarted = true
+            activateLiveMixIfReady()
         } catch {
             recorderStarted = false
             recStatusLabel.text = "录音启动失败：\(error.localizedDescription)"
@@ -847,8 +926,11 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         liveBar.progress = 0
         if recorderStarted {
             _ = recorder.stop()
+            _ = mixRecorder.stop()
             recorderStarted = false
         }
+        deactivateLiveMix()
+        decodedAcc = nil
         if let tid = currentTakeId { RecordingStore.remove(takeId: tid) }
         currentTakeId = nil
         recState = .idle
@@ -881,12 +963,14 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         guard recState != .idle else { return }
         let wasRecording = recState == .recording
         let hadData = recorderStarted ? recorder.stop() : false
+        let hadMixData = recorderStarted ? mixRecorder.stop() : false
         let recDur = recorder.durationSec()
         let totalDur = recStartOffset + recDur
         let tid = currentTakeId
 
         recState = .idle
         recorderStarted = false
+        deactivateLiveMix()
         pitchTracker.stop()
         pitchLine.isRecording = false
         liveScoreLabel.text = "实时音准 — · 已停唱"
@@ -906,6 +990,11 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
             // 跳过前奏时录音从第一句前 3 秒才开始，前面补静音保持与整首歌时间轴对齐
             if recStartOffset > 0.05 {
                 RecordingStore.padLeadingSilence(takeId: tid, seconds: recStartOffset)
+                // 成品轨补真伴奏，与干轨对齐
+                if hadMixData {
+                    RecordingStore.padLiveMixLeadingAcc(takeId: tid, seconds: recStartOffset,
+                                                        accURL: MediaStore.shared.localURL(song: song, kind: .acc))
+                }
             }
             let meta = TakeMeta(
                 takeId: tid,
@@ -924,6 +1013,21 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
                 reverb: Double(wetOverride ?? FXPresetStore.selected.wet),
                 fxPresetId: FXPresetStore.selected.id)
             RecordingStore.saveMeta(meta)
+            // 边录边混音的成品轨：录完直接转 MP3（无需再离线 renderMix），失败时回退旧导出链
+            if hadMixData {
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self = self, let tid = tid else { return }
+                    if RecordingStore.exportLiveMixToMP3(takeId: tid) == nil {
+                        // 成品轨不可用时，用干轨 + 伴奏离线渲染兜底
+                        let vocal = RecordingStore.readWorkVocal(takeId: tid) ?? []
+                        let mixed = ExportKit.renderMix(accURL: MediaStore.shared.localURL(song: self.song, kind: .acc),
+                                                        vocal: vocal, preset: FXPresetStore.selected,
+                                                        wet: Float(meta.reverb ?? 0),
+                                                        voiceVol: MixPrefs.voiceVol, accVol: MixPrefs.accVol)
+                        if !mixed.isEmpty { _ = MP3Encoder.encode(samples: mixed, sampleRate: 48000, bitrate: 128, to: RecordingStore.mixURL(takeId: tid)) }
+                    }
+                }
+            }
             RecentStore.last = song
             showResult(score: scorer.average, grade: scorer.grade)
         } else {
@@ -992,6 +1096,139 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     }
 
     /// 返听调音抽屉：16 款免费预设 + 混响湿度 + 耳返/伴奏音量，实时生效
+    // MARK: - 录制视频（图1）：录像时可选音效
+    @objc private func videoTapped() {
+        if isVideoRecording {
+            stopVideoRecording()
+            return
+        }
+        VideoRecordingSession.requestPermissions { [weak self] ok in
+            guard let self = self else { return }
+            if !ok {
+                self.showShortToast("需要相机和麦克风权限才能录制视频")
+                return
+            }
+            DispatchQueue.main.async { self.showVideoFXPicker() }
+        }
+    }
+
+    /// 录像前选择音效（复用 16 款预设 + 智能音效入口），套用到录像音效链
+    private func showVideoFXPicker() {
+        let sheet = UIAlertController(title: "录制视频 · 选择音效",
+                                      message: "选好后点「开始录像」，演唱音效会套用到视频声音里",
+                                      preferredStyle: .actionSheet)
+        for preset in FXPresetStore.all.prefix(8) {
+            sheet.addAction(UIAlertAction(title: "\(preset.name) · \(preset.tag)", style: .default) { [weak self] _ in
+                self?.startVideoRecording(preset: preset)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "智能音效（AI推荐）", style: .default) { [weak self] _ in
+            self?.startVideoRecording(preset: nil)
+        })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = videoButton
+        present(sheet, animated: true)
+    }
+
+    private func startVideoRecording(preset: FXPreset?) {
+        let session = VideoRecordingSession()
+        self.videoSession = session
+        // 套用音效（与演唱共用同一套配置）
+        var cfg = VocalChainConfig.default
+        if let p = preset {
+            cfg.reverbWet = p.wet
+            cfg.reverbPreset = ReverbPreset.allCases.first { $0.rawValue == p.name } ?? .ktvRoom
+        } else {
+            cfg.smartSoundID = "smart"
+        }
+        videoConfig = cfg
+        session.apply(config: cfg)
+        // 摄像头预览铺在歌词区上方（半透明小窗，不挡主流程）
+        let preview = UIView(frame: CGRect(x: view.bounds.width - 132, y: 100, width: 116, height: 154))
+        preview.layer.cornerRadius = 12
+        preview.clipsToBounds = true
+        preview.tag = 9527
+        preview.layer.borderWidth = 2
+        preview.layer.borderColor = Theme.accent.cgColor
+        view.addSubview(preview)
+        session.preparePreview(in: preview)
+        do {
+            try session.startRecording()
+            isVideoRecording = true
+            var cfgBtn = videoButton.configuration ?? UIButton.Configuration.tinted()
+            cfgBtn.title = "停止录像"
+            videoButton.configuration = cfgBtn
+            showShortToast("录像中 · 音效已套用，再点「停止录像」完成")
+        } catch {
+            showShortToast("录像启动失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func stopVideoRecording() {
+        guard let session = videoSession else { return }
+        view.viewWithTag(9527)?.removeFromSuperview()
+        isVideoRecording = false
+        var cfgBtn = videoButton.configuration ?? UIButton.Configuration.tinted()
+        cfgBtn.title = "录视频"
+        videoButton.configuration = cfgBtn
+        session.stopRecording { [weak self] videoURL in
+            guard let self = self, let videoURL = videoURL else {
+                self?.showShortToast("视频保存失败")
+                return
+            }
+            self.showShortToast("视频已录好，正在合成伴奏+音效…")
+            // 用现有 ExportKit 生成混音音频（伴奏 + 人声 + 当前音效），再合成进视频
+            self.buildVideoMixAudio { mixURL in
+                if let mixURL = mixURL {
+                    session.muxAudio(audioURL: mixURL) { finalURL in
+                        if let finalURL = finalURL {
+                            self.saveVideoToAlbum(finalURL)
+                        } else {
+                            self.showShortToast("音画合成失败，视频已存本地")
+                        }
+                    }
+                } else {
+                    self.showShortToast("混音失败，视频已存本地（无声）")
+                }
+            }
+        }
+    }
+
+    /// 生成用于视频的混音音频（伴奏 + 人声 + 音效），写临时 m4a
+    private func buildVideoMixAudio(completion: @escaping (URL?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var vocal: [Float] = []
+            if let takeId = self.currentTakeId {
+                vocal = RecordingStore.readWorkVocal(takeId: takeId) ?? []
+                if vocal.isEmpty { vocal = AudioIO.readMono48k(url: RecordingStore.vocalURL(takeId: takeId)) ?? [] }
+            }
+            // 没录人声（只按了录视频）时用等长静音占位，保证 renderMix 仍输出纯伴奏音轨，视频不无声
+            if vocal.isEmpty, let accURL = MediaStore.shared.localURL(song: self.song, kind: .acc),
+               let accSamples = AudioIO.readMono48k(url: accURL) {
+                vocal = [Float](repeating: 0, count: accSamples.count)
+            }
+            let accURL = MediaStore.shared.localURL(song: self.song, kind: .acc)
+            let preset = FXPresetStore.selected
+            let mixed = ExportKit.renderMix(accURL: accURL, vocal: vocal, preset: preset,
+                                            wet: self.videoConfig.reverbWet,
+                                            voiceVol: MixPrefs.voiceVol, accVol: MixPrefs.accVol)
+            guard !mixed.isEmpty else { DispatchQueue.main.async { completion(nil) }; return }
+            let out = VideoRecordingSession.documentsVideosDir().appendingPathComponent("video_mix.wav")
+            let ok = ExportKit.writeWAV(mixed, to: out)
+            DispatchQueue.main.async { completion(ok ? out : nil) }
+        }
+    }
+
+    private func saveVideoToAlbum(_ url: URL) {
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+        }) { success, _ in
+            DispatchQueue.main.async {
+                self.showShortToast(success ? "视频已存到相册（含伴奏+音效）" : "视频已存本地，未能写入相册")
+            }
+        }
+    }
+
     @objc private func fxTapped() {
         let vc = FaderDrawerViewController()
         vc.onPreset = { [weak self] preset, wet in
@@ -1014,7 +1251,19 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         }
         vc.onAccVol = { [weak self] v in
             MixPrefs.accVol = v
-            self?.player?.volume = v
+            guard let self = self else { return }
+            if self.liveMixActive {
+                self.engine.accMixVolume = v     // 实时混音总线：拖动即生效
+            } else {
+                self.player?.volume = v
+            }
+        }
+        vc.onVoiceVol = { [weak self] v in
+            MixPrefs.voiceVol = v
+            guard let self = self else { return }
+            if self.liveMixActive {
+                self.engine.voiceMixVolume = v     // 实时混音总线：拖动即生效
+            }
         }
         vc.onKeyChange = { [weak self] semis in
             guard let self = self else { return }
@@ -1101,8 +1350,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private func seekRecordingTimeline(to target: TimeInterval) {
         if recorderStarted {
             _ = recorder.stop()
+            _ = mixRecorder.stop()
             recorderStarted = false
         }
+        deactivateLiveMix()
         recStartOffset = target
         if recState != .idle {
             startRecorderNow(at: target)
@@ -1152,6 +1403,8 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         timeLabel.text = timeText(t, p.duration)
         updateLyrics(at: t)
         updateSkipButton(at: t)
+        // 实时混音：定期把伴奏游标对齐播放器时钟（导航/中断后防止漂移）
+        if liveMixActive { engine.syncAccCursor(to: t) }
 
         // 阶段六：实时音高线推进（播放头 = 歌曲当前时间）
         let latest = pitchTracker.latest()
@@ -1202,9 +1455,10 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         timer?.invalidate()
         timer = nil
         if recState != .idle, let tid = currentTakeId {
-            if recorderStarted { _ = recorder.stop() }
+            if recorderStarted { _ = recorder.stop(); _ = mixRecorder.stop() }
             RecordingStore.remove(takeId: tid)
         }
+        deactivateLiveMix()
         recState = .idle
         recorderStarted = false
         currentTakeId = nil
@@ -1309,7 +1563,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         } else if melody == nil {
             liveScoreLabel.text = "实时音准 — · 正在提取原唱旋律…"
         } else {
-            liveScoreLabel.text = "实时音准 — · 对着灰条唱"
+            liveScoreLabel.text = "实时音准 — · 对着黄线唱"
         }
     }
 

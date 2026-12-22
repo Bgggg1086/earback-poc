@@ -142,10 +142,10 @@ enum ExportKit {
         guard let audio = try? Data(contentsOf: tmp), !audio.isEmpty else { return false }
 
         var frames = Data()
-        frames.append(textFrame("TIT2", title.isEmpty ? "Singing" : title))
-        frames.append(textFrame("TPE1", artist.isEmpty ? "Singing" : artist))
-        frames.append(textFrame("TALB", "Singing 翻唱"))
-        frames.append(textFrame("TSSE", "Singing Studio (LAME 3.100)"))
+        frames.append(textFrame("TIT2", title.isEmpty ? "Melody" : title))
+        frames.append(textFrame("TPE1", artist.isEmpty ? "Melody" : artist))
+        frames.append(textFrame("TALB", "Melody 翻唱"))
+        frames.append(textFrame("TSSE", "Melody Studio (LAME 3.100)"))
         if let c = cover, !c.isEmpty {
             frames.append(apicFrame(c))
         }
@@ -167,7 +167,7 @@ enum ExportKit {
     // MARK: - LRC 歌词
 
     static func lrcText(meta: TakeMeta) -> String {
-        var out = "[ti:\(meta.title)]\n[ar:\(meta.artist)]\n[al:Singing 翻唱]\n[by:Singing]\n"
+        var out = "[ti:\(meta.title)]\n[ar:\(meta.artist)]\n[al:Melody 翻唱]\n[by:Melody]\n"
         let raw = (meta.lyricRaw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !raw.isEmpty {
             out += raw
@@ -196,11 +196,11 @@ enum ExportKit {
             "翻唱 \(artist)《\(title)》，这一版只属于我。",
             "耳机里循环过一千遍，终于唱出了我的版本：《\(title)》。",
             "把《\(title)》唱给懂的人听。",
-            "Singing 作品：《\(title)》翻唱自 \(artist)。"
+            "Melody 作品：《\(title)》翻唱自 \(artist)。"
         ]
     }
 
-    // MARK: - 作品封面（1024x1024 JPEG：渐变底 + 装饰圆 + 歌名 / 歌手 / Singing 标识）
+    // MARK: - 作品封面（1024x1024 JPEG：渐变底 + 装饰圆 + 歌名 / 歌手 / Melody 标识）
 
     static func coverJPEG(title: String, artist: String, size: CGFloat = 1024) -> Data? {
         let fmt = UIGraphicsImageRendererFormat()

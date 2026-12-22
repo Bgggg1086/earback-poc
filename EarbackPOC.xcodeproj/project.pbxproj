@@ -61,6 +61,12 @@
 		D01000000000000000000009 /* PlaylistViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000009 /* PlaylistViewController.swift */; };
 		D0100000000000000000000A /* LiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0200000000000000000000A /* LiveActivityAttributes.swift */; };
 		D0100000000000000000000B /* LiveActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0200000000000000000000B /* LiveActivityBridge.swift */; };
+		D0100000000000000000000C /* SkinManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0200000000000000000000C /* SkinManager.swift */; };
+		D01000000000000000000000D /* VocalChainConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000000D /* VocalChainConfig.swift */; };
+		D01000000000000000000000E /* VocalDSPChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000000E /* VocalDSPChain.swift */; };
+		D01000000000000000000000F /* MelodyAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000000F /* MelodyAIService.swift */; };
+		D010000000000000000000010 /* MixingEditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D020000000000000000000010 /* MixingEditorViewController.swift */; };
+		D010000000000000000000011 /* VideoRecordingKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D020000000000000000000011 /* VideoRecordingKit.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -120,6 +126,12 @@
 		D02000000000000000000009 /* PlaylistViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistViewController.swift; sourceTree = "<group>"; };
 		D0200000000000000000000A /* LiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityAttributes.swift; sourceTree = "<group>"; };
 		D0200000000000000000000B /* LiveActivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityBridge.swift; sourceTree = "<group>"; };
+		D0200000000000000000000C /* SkinManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinManager.swift; sourceTree = "<group>"; };
+		D02000000000000000000000D /* VocalChainConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocalChainConfig.swift; sourceTree = "<group>"; };
+		D02000000000000000000000E /* VocalDSPChain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocalDSPChain.swift; sourceTree = "<group>"; };
+		D02000000000000000000000F /* MelodyAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MelodyAIService.swift; sourceTree = "<group>"; };
+		D020000000000000000000010 /* MixingEditorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixingEditorViewController.swift; sourceTree = "<group>"; };
+		D020000000000000000000011 /* VideoRecordingKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecordingKit.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -198,6 +210,12 @@
 				D02000000000000000000009 /* PlaylistViewController.swift */,
 				D0200000000000000000000A /* LiveActivityAttributes.swift */,
 				D0200000000000000000000B /* LiveActivityBridge.swift */,
+				D0200000000000000000000C /* SkinManager.swift */,
+				D02000000000000000000000D /* VocalChainConfig.swift */,
+				D02000000000000000000000E /* VocalDSPChain.swift */,
+				D02000000000000000000000F /* MelodyAIService.swift */,
+				D020000000000000000000010 /* MixingEditorViewController.swift */,
+				D020000000000000000000011 /* VideoRecordingKit.swift */,
 				A02000000000000000000007 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -331,6 +349,12 @@
 				D01000000000000000000009 /* PlaylistViewController.swift in Sources */,
 				D0100000000000000000000A /* LiveActivityAttributes.swift in Sources */,
 				D0100000000000000000000B /* LiveActivityBridge.swift in Sources */,
+				D0100000000000000000000C /* SkinManager.swift in Sources */,
+				D01000000000000000000000D /* VocalChainConfig.swift in Sources */,
+				D01000000000000000000000E /* VocalDSPChain.swift in Sources */,
+				D01000000000000000000000F /* MelodyAIService.swift in Sources */,
+				D010000000000000000000010 /* MixingEditorViewController.swift in Sources */,
+				D010000000000000000000011 /* VideoRecordingKit.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -451,8 +475,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Singing;
+				INFOPLIST_KEY_CFBundleDisplayName = Melody;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "K歌耳返需要麦克风采集你的声音并实时回放到耳机；音频只在本机处理，不会上传";
+				INFOPLIST_KEY_NSCameraUsageDescription = "录制演唱视频需要使用前置摄像头拍摄画面，可与伴奏和人声一起保存成作品";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "录制完成的演唱视频需要保存到你的相册";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -495,8 +521,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Singing;
+				INFOPLIST_KEY_CFBundleDisplayName = Melody;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "K歌耳返需要麦克风采集你的声音并实时回放到耳机；音频只在本机处理，不会上传";
+				INFOPLIST_KEY_NSCameraUsageDescription = "录制演唱视频需要使用前置摄像头拍摄画面，可与伴奏和人声一起保存成作品";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "录制完成的演唱视频需要保存到你的相册";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

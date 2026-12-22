@@ -14,5 +14,22 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.tintColor = Theme.accent
         window.makeKeyAndVisible()
         self.window = window
+
+        // 换肤：重建根控制器，让所有页面的语义色按新皮肤重取
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(skinChanged), name: .skinChanged, object: nil)
+    }
+
+    @objc private func skinChanged() {
+        guard let window = window else { return }
+        window.tintColor = Theme.accent
+        let snap = window.snapshotView(afterScreenUpdates: false)
+        window.rootViewController = ViewController()
+        if let snap = snap {
+            window.addSubview(snap)
+            UIView.animate(withDuration: 0.25, animations: { snap.alpha = 0 }) { _ in
+                snap.removeFromSuperview()
+            }
+        }
     }
 }

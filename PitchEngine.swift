@@ -342,7 +342,7 @@ extension MelodyStore {
     }
 }
 
-// MARK: - 音高线视图（灰条 = 原唱目标旋律；蓝线 = 你实时唱出的音高；竖线 = 播放头）
+// MARK: - 音高线视图（黄条/黄线 = 原唱目标旋律；红线 = 你实时唱出的音高；竖线 = 播放头）
 
 final class PitchLineView: UIView {
 
@@ -409,7 +409,7 @@ final class PitchLineView: UIView {
             hintLabel.text = "音高线 · 正在从原唱提取旋律…"
             hintLabel.isHidden = false
         } else if points.isEmpty {
-            hintLabel.text = isRecording ? "对着灰色旋律条唱，蓝线是你的音高" : "灰条 = 原唱旋律 · 蓝线 = 你的音高"
+            hintLabel.text = isRecording ? "对着黄线唱，红线是你的音高" : "黄线 = 原唱旋律 · 红线 = 你的音高"
             hintLabel.isHidden = false
         } else {
             hintLabel.isHidden = true
@@ -452,21 +452,21 @@ final class PitchLineView: UIView {
             ctx.strokePath()
         }
 
-        // 目标旋律条：唱过 = 主色半透明；未唱 = 灰色
+        // 原唱目标旋律条：黄色（唱过更实、未来更淡），全程都是黄线，不用灰色
         if let mel = melody, mel.hopMs > 0, !mel.frames.isEmpty {
             let hop = Double(mel.hopMs) / 1000.0
             let sIdx = max(0, Int((t0 / hop).rounded(.down)))
             let eIdx = min(mel.frames.count - 1, Int((t1 / hop).rounded(.up)))
             if eIdx >= sIdx {
                 let barW = max(2.0, CGFloat(hop / span) * w - 0.8)
-                let accent = Theme.accent
+                let refColor = SkinManager.palette.pitchRef
                 for idx in sIdx...eIdx {
                     let m = mel.frames[idx]
                     if m <= 0 { continue }
                     let time = Double(idx) * hop
                     let x = xFor(time)
                     let y = yFor(m)
-                    let color = time <= t ? accent.withAlphaComponent(0.55) : UIColor.systemGray2.withAlphaComponent(0.55)
+                    let color = time <= t ? refColor.withAlphaComponent(0.85) : refColor.withAlphaComponent(0.32)
                     ctx.setFillColor(color.cgColor)
                     let r = CGRect(x: x, y: y - 5, width: barW, height: 10)
                     ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: 3).cgPath)
@@ -475,7 +475,7 @@ final class PitchLineView: UIView {
             }
         }
 
-        // 用户实时音高曲线（蓝线）
+        // 我唱的实时音高曲线（红线）
         let inWin = points.filter { $0.t >= t0 - 0.1 && $0.t <= t1 }
         if inWin.count >= 2 {
             let path = UIBezierPath()
@@ -487,7 +487,9 @@ final class PitchLineView: UIView {
                 if started { path.addLine(to: pt) } else { path.move(to: pt); started = true }
                 lastT = p.t
             }
-            ctx.setStrokeColor(UIColor.systemBlue.cgColor)
+            // 我唱的音高线固定用红色（pitchUser），与黄色原唱线区分
+            let userColor = SkinManager.palette.pitchUser
+            ctx.setStrokeColor(userColor.cgColor)
             ctx.setLineWidth(2.5)
             ctx.setLineJoin(.round)
             ctx.setLineCap(.round)
@@ -495,7 +497,7 @@ final class PitchLineView: UIView {
             ctx.strokePath()
             if let last = inWin.last {
                 let pt = CGPoint(x: xFor(last.t), y: yFor(last.midi))
-                ctx.setFillColor(UIColor.systemBlue.cgColor)
+                ctx.setFillColor(userColor.cgColor)
                 ctx.fillEllipse(in: CGRect(x: pt.x - 3.5, y: pt.y - 3.5, width: 7, height: 7))
             }
         }

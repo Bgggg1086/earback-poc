@@ -352,6 +352,23 @@ final class MusicAPI {
         }
     }
 
+    /// Melody 曲库歌单：热歌 / 李志304 / ccpiggycc / 我喜欢的 / 新增补入 / 音综现场
+    /// 对应后端 /api/hot /api/lizhi /api/netease /api/mine /api/extra /api/variety
+    enum PlaylistKind: String {
+        case hot, lizhi, netease, mine, extra, variety
+    }
+    func playlist(_ kind: PlaylistKind, completion: @escaping (Result<[Song], Error>) -> Void) {
+        guard let url = makeURL(path: "/api/\(kind.rawValue)", query: [:]) else {
+            completion(.failure(APIError.badURL)); return
+        }
+        getJSON(url) { result in
+            switch result {
+            case .failure(let err): completion(.failure(err))
+            case .success(let dict): completion(self.parseList(dict, failMsg: "歌单加载失败"))
+            }
+        }
+    }
+
     /// 拉取全量伴奏索引（App 启动/进点歌页时调一次，缓存到 AccIndex）
     func loadAccIndex(completion: (() -> Void)? = nil) {
         guard let url = makeURL(path: "/api/acc/list", query: [:]) else { completion?(); return }
@@ -361,6 +378,30 @@ final class MusicAPI {
                 AccIndex.merge(list)
             }
             DispatchQueue.main.async { completion?() }
+        }
+    }
+
+    /// 取歌曲封面地址（已录列表专辑封面用）：复用 /api/play 的 cover 字段。
+    /// 取不到返回 nil，调用方用首字渐变占位。成功结果缓存，避免重复请求。
+    private static let coverURLCache = NSCache<NSString, NSString>()
+    func coverURL(title: String, artist: String, songId: String,
+                  completion: @escaping (String?) -> Void) {
+        let ck = "\(songId)|\(title)|\(artist)" as NSString
+        if let cached = MusicAPI.coverURLCache.object(forKey: ck) {
+            completion(cached as String)
+            return
+        }
+        guard let url = makeURL(path: "/api/play", query: [
+            "id": songId, "t": title, "a": artist
+        ]) else { completion(nil); return }
+        getJSON(url) { result in
+            if case .success(let dict) = result,
+               let raw = dict["cover"] as? String, !raw.isEmpty {
+                MusicAPI.coverURLCache.setObject(raw as NSString, forKey: ck)
+                completion(raw)
+            } else {
+                completion(nil)
+            }
         }
     }
 

@@ -8,9 +8,9 @@ enum Theme2 {
     static let bgCard   = UIColor(red: 0.043, green: 0.051, blue: 0.071, alpha: 1) // #0B0D12
     static let bgElev   = UIColor(red: 0.09, green: 0.10, blue: 0.14, alpha: 1)
 
-    // 品牌色
-    static let violet   = UIColor(red: 0.482, green: 0.420, blue: 1.0, alpha: 1)  // #7B6BFF
-    static let violetLt = UIColor(red: 0.690, green: 0.549, blue: 1.0, alpha: 1)  // #B08CFF
+    // 品牌色（跟随当前皮肤；默认暖黄红=图标配色）
+    static var violet: UIColor   { SkinManager.palette.accent }
+    static var violetLt: UIColor { SkinManager.palette.accentLt }
     static let gold     = UIColor(red: 0.902, green: 0.784, blue: 0.541, alpha: 1) // #E6C88A 香槟金：导唱ON
 
     // 文字
@@ -21,6 +21,26 @@ enum Theme2 {
     // 玻璃
     static let glassFill   = UIColor.white.withAlphaComponent(0.06)
     static let glassBorder = UIColor.white.withAlphaComponent(0.10)
+
+    /// 播放页配色（跟随当前皮肤；默认暖深红棕，跟随图标黄红）
+    enum Player {
+        static var top    : UIColor { SkinManager.palette.playerTop }
+        static var mid    : UIColor { SkinManager.palette.playerMid }
+        static var bottom : UIColor { SkinManager.palette.playerBottom }
+        static var text   : UIColor { SkinManager.palette.onDarkText }
+        static let sub    = UIColor(white: 0.72, alpha: 1)
+        static let faint  = UIColor(white: 0.55, alpha: 1)
+        static var accentRed : UIColor { SkinManager.palette.accent }
+        static func gradientLayer(_ bounds: CGRect) -> CAGradientLayer {
+            let l = CAGradientLayer()
+            l.frame = bounds
+            l.colors = [top.cgColor, mid.cgColor, bottom.cgColor]
+            l.locations = [0, 0.42, 1]
+            l.startPoint = CGPoint(x: 0.5, y: 0)
+            l.endPoint = CGPoint(x: 0.5, y: 1)
+            return l
+        }
+    }
 
     static var brandGradient: [UIColor] { [violet, violetLt] }
 

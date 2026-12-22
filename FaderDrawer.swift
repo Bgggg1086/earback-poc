@@ -7,6 +7,7 @@ final class FaderDrawerViewController: UIViewController {
     var onWet: ((Float) -> Void)?
     var onEarVol: ((Float) -> Void)?
     var onAccVol: ((Float) -> Void)?
+    var onVoiceVol: ((Float) -> Void)?
     /// T2-4 升降调：半音数 -6...+6；录制中回调为 nil（Player 端禁用）
     var onKeyChange: ((Int) -> Void)?
     private let keySegment = UISegmentedControl(items: ["-2", "-1", "原调", "+1", "+2"])
@@ -19,6 +20,8 @@ final class FaderDrawerViewController: UIViewController {
     private let earValueLabel = UILabel()
     private let accSlider = UISlider()
     private let accValueLabel = UILabel()
+    private let voiceSlider = UISlider()
+    private let voiceValueLabel = UILabel()
     private let scroll = UIScrollView()
     private let root = UIStackView()
 
@@ -61,7 +64,7 @@ final class FaderDrawerViewController: UIViewController {
         root.addArrangedSubview(title)
 
         let sub = UILabel()
-        sub.text = "16 款免费预设（无 VIP 锁）· 录唱听到的 = 导出得到的"
+        sub.text = "16 款免费预设（无 VIP 锁）· 边录边实时混音：听到的 = 录到的 = 分享的；伴奏/人声音量拖动即生效"
         sub.font = .systemFont(ofSize: 12)
         sub.textColor = .secondaryLabel
         sub.numberOfLines = 2
@@ -114,6 +117,8 @@ final class FaderDrawerViewController: UIViewController {
                                               min: 0, max: EarbackPrefs.maxVolume, value: EarbackPrefs.volume, action: #selector(earChanged)))
         root.addArrangedSubview(makeSliderRow("伴奏音量", slider: accSlider, valueLabel: accValueLabel,
                                               min: 0, max: 1, value: MixPrefs.accVol, action: #selector(accChanged)))
+        root.addArrangedSubview(makeSliderRow("人声音量", slider: voiceSlider, valueLabel: voiceValueLabel,
+                                              min: 0, max: 1.5, value: MixPrefs.voiceVol, action: #selector(voiceChanged)))
 
         // T2-4 升降调
         let keyTitle = UILabel()
@@ -199,5 +204,11 @@ final class FaderDrawerViewController: UIViewController {
         let v = accSlider.value
         accValueLabel.text = "\(Int((v * 100).rounded()))%"
         onAccVol?(v)
+    }
+
+    @objc private func voiceChanged() {
+        let v = voiceSlider.value
+        voiceValueLabel.text = "\(Int((v * 100).rounded()))%"
+        onVoiceVol?(v)
     }
 }

@@ -41,7 +41,7 @@ final class MediaStore {
         var accFailed = false
         var startedAcc = false
         var startedOrig = false
-        var waiters: [(preferAcc: Bool, progress: ((String, Double) -> Void)?, done: (Result<PreparedSong, Error>) -> Void)] = []
+        var waiters: [(preferAcc: Bool, needFull: Bool, progress: ((String, Double) -> Void)?, done: (Result<PreparedSong, Error>) -> Void)] = []
         var downloaders: [FileDownloader] = []
         init(key: String) { self.key = key }
     }
@@ -117,7 +117,7 @@ final class MediaStore {
             guard let self = self else { return }
 
             if let job = self.jobs[k] {
-                job.waiters.append((preferAcc, progress, completion))
+                job.waiters.append((preferAcc, false, progress, completion))
                 self.tryDeliver(job)
                 return
             }
@@ -131,10 +131,52 @@ final class MediaStore {
             }
 
             let job = Job(key: k)
-            job.waiters.append((preferAcc, progress, completion))
+            job.waiters.append((preferAcc, false, progress, completion))
             self.jobs[k] = job
             self.resolve(job: job, song: song)
         }
+    }
+
+    /// 点「唱」专用：把整包（伴奏 + 原唱 + 歌词元数据）全部下载到本地音乐后才回调。
+    /// - 本地已有整包：直接秒开，不重复下载；并重新确认 pinned（进「本地音乐」）
+    /// - 否则：伴奏与原唱都下完才回调（waitingFull），下载期间上报进度
+    /// - 只有伴奏失败（无伴奏源）时允许用原唱开唱；原唱失败则明确报错
+    /// 回调都在主线程。
+    func prepareForSinging(song: Song,
+                           progress: ((String, Double) -> Void)? = nil,
+                           completion: @escaping (Result<PreparedSong, Error>) -> Void) {
+        let k = key(for: song)
+        q.async { [weak self] in
+            guard let self = self else { return }
+
+            // 已有整包（伴奏+原唱都在）→ 秒开、标记进本地音乐
+            if let full = self.fullCachedResult(key: k) {
+                self.pin(key: k)
+                DispatchQueue.main.async { completion(.success(full)) }
+                return
+            }
+
+            if let job = self.jobs[k] {
+                job.waiters.append((true, true, progress, completion))
+                self.tryDeliver(job)
+                return
+            }
+
+            let job = Job(key: k)
+            job.waiters.append((true, true, progress, completion))
+            self.jobs[k] = job
+            self.resolve(job: job, song: song)
+        }
+    }
+
+    /// 整包是否齐全：原唱必须到位；伴奏有源则也必须到位（无伴奏源视为齐全）
+    private func fullCachedResult(key k: String) -> PreparedSong? {
+        guard let m = readMeta(key: k) else { return nil }
+        let accU = fileExists(key: k, name: "acc.mp3") ? dir(key: k).appendingPathComponent("acc.mp3") : nil
+        let origU = fileExists(key: k, name: "orig.mp3") ? dir(key: k).appendingPathComponent("orig.mp3") : nil
+        guard origU != nil else { return nil }
+        if m.sources.accURL != nil && accU == nil { return nil }
+        return PreparedSong(sources: m.sources, accLocal: accU, origLocal: origU)
     }
 
     /// 只预取不等待（例如从列表点开时提前开始下载）
@@ -296,16 +338,21 @@ final class MediaStore {
         let origF = fileExists(key: k, name: "orig.mp3") ? dir(key: k).appendingPathComponent("orig.mp3") : nil
         let hasAccSource = (src.accURL != nil) && !job.accFailed
 
-        var remaining: [(preferAcc: Bool, progress: ((String, Double) -> Void)?, done: (Result<PreparedSong, Error>) -> Void)] = []
+        var remaining: [(preferAcc: Bool, needFull: Bool, progress: ((String, Double) -> Void)?, done: (Result<PreparedSong, Error>) -> Void)] = []
         for w in job.waiters {
             let ready: Bool
-            if w.preferAcc && hasAccSource {
+            if w.needFull {
+                // 整包：伴奏（无伴奏源则跳过）与原唱都要落盘；伴奏失败允许用原唱开唱
+                let accReady = !hasAccSource || (job.accDone && accF != nil)
+                ready = accReady && job.origDone && origF != nil
+            } else if w.preferAcc && hasAccSource {
                 ready = job.accDone && accF != nil
             } else {
                 ready = job.origDone && origF != nil
             }
             if ready {
                 let ps = PreparedSong(sources: src, accLocal: accF, origLocal: origF)
+                if w.needFull { self.pin(key: k) }   // 整包下完 → 进「本地音乐」，LRU 不淘汰
                 DispatchQueue.main.async { w.done(.success(ps)) }
             } else {
                 remaining.append(w)
@@ -364,6 +411,18 @@ final class MediaStore {
 
     func isPinned(song: Song) -> Bool {
         readMeta(key: key(for: song))?.pinned == true
+    }
+
+    /// 同步标记（仅在 self.q 串行队列内调用，勿直接外部调用）
+    private func pin(key k: String) {
+        guard var m = readMeta(key: k) else { return }
+        guard !m.pinned else { return }
+        m.pinned = true
+        m.lastUsed = Date().timeIntervalSince1970
+        writeMeta(key: k, meta: m)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .mediaCacheChanged, object: nil)
+        }
     }
 
     /// 列出所有 pinned 本地歌曲（从 meta 还原 Song）

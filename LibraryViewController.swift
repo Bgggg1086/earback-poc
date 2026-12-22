@@ -198,7 +198,8 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
         let cell = tableView.dequeueReusableCell(withIdentifier: "rec", for: indexPath) as! RecGroupCell
         // 歌名后面带时间（最近一版录制时间）
         cell.configure(title: g.title, timeText: RecordedSongsViewController.displayDate(g.takes.first?.startedAt ?? ""),
-                       artist: g.artist, count: g.takes.count)
+                       artist: g.artist, count: g.takes.count,
+                       songId: g.takes.first?.songId ?? "", takes: g.takes)
         return cell
     }
 
@@ -226,13 +227,19 @@ private final class RecGroupCell: UITableViewCell {
     private let subLabel = UILabel()
     private let icon = UIImageView()
 
+    /// 专辑封面内存缓存（歌名|歌手 -> 图），避免每次进已录页重复下载
+    private static var coverCache: [String: UIImage] = [:]
+    private var loadToken = 0
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         accessoryType = .disclosureIndicator
 
-        icon.image = UIImage(systemName: "music.mic")
-        icon.tintColor = Theme.accent
-        icon.contentMode = .scaleAspectFit
+        icon.contentMode = .scaleAspectFill
+        icon.clipsToBounds = true
+        icon.layer.cornerRadius = 6
+        icon.backgroundColor = Theme.accent.withAlphaComponent(0.16)
+        icon.image = Self.placeholder("♪")
 
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         titleLabel.numberOfLines = 1
@@ -263,8 +270,8 @@ private final class RecGroupCell: UITableViewCell {
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             icon.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 24),
-            icon.heightAnchor.constraint(equalToConstant: 24),
+            icon.widthAnchor.constraint(equalToConstant: 44),
+            icon.heightAnchor.constraint(equalToConstant: 44),
             textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
             textStack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             textStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
@@ -273,11 +280,62 @@ private final class RecGroupCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(title: String, timeText: String, artist: String, count: Int) {
+    func configure(title: String, timeText: String, artist: String, count: Int, songId: String, takes: [TakeMeta]) {
         titleLabel.text = title
         timeLabel.text = timeText
         let who = artist.isEmpty ? "" : "\(artist) · "
         subLabel.text = "\(who)已录 \(count) 版 · 点开逐句编辑"
+
+        // 首字占位（先用歌名首字 / 已录封面兜底）
+        let ch = title.first.map { String($0) } ?? "♪"
+        let cacheKey = "\(title)|\(artist)"
+        if let cached = Self.coverCache[cacheKey] {
+            icon.image = cached
+        } else {
+            icon.image = Self.placeholder(ch)
+        }
+
+        // 异步取真实专辑封面（已录作品封面优先：导出时生成的 cover.jpg）
+        loadToken += 1
+        let token = loadToken
+        let localCover = RecordingStore.takeDir(takeId: takes.first?.takeId ?? "").appendingPathComponent("cover.jpg")
+        if FileManager.default.fileExists(atPath: localCover.path),
+           let img = UIImage(contentsOfFile: localCover.path) {
+            icon.image = img
+            Self.coverCache[cacheKey] = img
+            return
+        }
+        // 线上封面：按歌名+歌手取 /api/play 的 cover 字段
+        MusicAPI.shared.coverURL(title: title, artist: artist, songId: songId) { [weak self] urlStr in
+            guard let self = self, token == self.loadToken else { return }
+            guard let raw = urlStr,
+                  let url = URL(string: raw.hasPrefix("http") ? raw : ServerConfig.base + raw) else { return }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let d = data, let img = UIImage(data: d) else { return }
+                DispatchQueue.main.async {
+                    guard token == self.loadToken else { return }
+                    Self.coverCache[cacheKey] = img
+                    self.icon.image = img
+                }
+            }.resume()
+        }
+    }
+
+    /// 首字渐变占位图
+    private static func placeholder(_ ch: String) -> UIImage {
+        let size: CGFloat = 88
+        let r = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        return r.image { ctx in
+            let grad = CAGradientLayer()
+            grad.frame = CGRect(x: 0, y: 0, width: size, height: size)
+            grad.colors = [SkinManager.palette.accent.cgColor, SkinManager.palette.accentLt.cgColor]
+            grad.startPoint = CGPoint(x: 0, y: 0); grad.endPoint = CGPoint(x: 1, y: 1)
+            grad.render(in: ctx.cgContext)
+            (ch as NSString).draw(in: CGRect(x: 0, y: 14, width: size, height: size),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 44, weight: .bold),
+                                 .foregroundColor: UIColor.white,
+                                 .paragraphStyle: { let p = NSMutableParagraphStyle(); p.alignment = .center; return p }()])
+        }
     }
 }
 
@@ -318,6 +376,75 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         table.contentInset.bottom = 24
+        // 右上角 ✎：编辑当前这首歌「每一次录音」的标题信息
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "square.and.pencil"),
+            style: .plain, target: self, action: #selector(editTakeInfoTapped))
+    }
+
+    /// 右上角 ✎：弹出选择要编辑哪一版 → 编辑该版标题/说明/标签
+    @objc private func editTakeInfoTapped() {
+        guard !takes.isEmpty else { return }
+        let sheet = UIAlertController(title: "编辑录音信息", message: "选择要编辑的版本", preferredStyle: .actionSheet)
+        for (idx, t) in takes.enumerated() {
+            let label = "\(idx + 1). \(RecordedSongsViewController.displayDate(t.startedAt)) · \(t.totalScore.map{"\($0)分"} ?? "未评分")"
+            sheet.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+                self?.showTakeInfoEditor(t)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(sheet, animated: true)
+    }
+
+    /// 编辑某一版标题/说明/标签（拼两个输入框 + 标签）
+    private func showTakeInfoEditor(_ take: TakeMeta) {
+        let vc = UIViewController()
+        vc.title = "编辑录音信息"
+        vc.view.backgroundColor = .systemGroupedBackground
+        vc.navigationItem.largeTitleDisplayMode = .never
+
+        let titleTF = UITextField()
+        titleTF.borderStyle = .roundedRect
+        titleTF.placeholder = "作品标题"
+        titleTF.text = take.customTitle ?? take.title
+        let noteTF = UITextField()
+        noteTF.borderStyle = .roundedRect
+        noteTF.placeholder = "作品说明 / 文案"
+        noteTF.text = take.note
+        let tagsTF = UITextField()
+        tagsTF.borderStyle = .roundedRect
+        tagsTF.placeholder = "标签（空格分隔）"
+        tagsTF.text = take.tags
+
+        let stack = UIStackView(arrangedSubviews: [titleTF, noteTF, tagsTF])
+        stack.axis = .vertical
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -20)
+        ])
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "保存", style: .done) { [weak self] in
+            guard let self = self else { return }
+            var m = take
+            let t = titleTF.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            m.customTitle = t.isEmpty || t == take.title ? nil : t
+            let n = noteTF.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            m.note = n.isEmpty ? nil : n
+            let g = tagsTF.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            m.tags = g.isEmpty ? nil : g
+            m.infoEditedAt = String(Date().timeIntervalSince1970)
+            RecordingStore.saveMeta(m)
+            if let i = self.takes.firstIndex(where: { $0.takeId == take.takeId }) {
+                self.takes[i] = m
+            }
+            self.table.reloadData()
+            self.navigationController?.popViewController(animated: true)
+        }
+        navigationController?.pushViewController(vc, animated: true)
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { takes.count }
@@ -328,8 +455,13 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
         let date = displayDate(t.startedAt)
         let score = t.totalScore.map { "\($0)分" } ?? "未评分"
         let mix = FileManager.default.fileExists(atPath: RecordingStore.mixURL(takeId: t.takeId).path) ? " · 已存MP3" : ""
-        cell.textLabel?.text = "\(date) · \(Int(t.durationSec))秒"
-        cell.detailTextLabel?.text = "\(score) · \(t.isAccompaniment ? "伴唱版" : "清唱")\(mix) · 点开逐句编辑"
+        if let custom = t.customTitle, !custom.isEmpty {
+            cell.textLabel?.text = custom
+            cell.detailTextLabel?.text = "\(date) · \(score) · \(t.note ?? (t.tags ?? ""))\(mix)"
+        } else {
+            cell.textLabel?.text = "\(date) · \(Int(t.durationSec))秒"
+            cell.detailTextLabel?.text = "\(score) · \(t.isAccompaniment ? "伴唱版" : "清唱")\(mix) · 点开逐句编辑"
+        }
         cell.imageView?.image = UIImage(systemName: "slider.horizontal.3")
         cell.imageView?.tintColor = Theme.accent
         cell.accessoryType = .disclosureIndicator
@@ -338,9 +470,9 @@ final class TakeListViewController: UIViewController, UITableViewDataSource, UIT
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        // 点某一版 → 进入逐句编辑页（不再直接播放）
+        // 点某一版 → 进入「编辑录音」调音台（图2），内含「片段重录」进逐句编辑
         let t = takes[indexPath.row]
-        let vc = TakeEditorViewController(meta: t)
+        let vc = MixingEditorViewController(meta: t)
         navigationController?.pushViewController(vc, animated: true)
     }
 
