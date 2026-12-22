@@ -74,8 +74,8 @@ final class NowPlayingCenter {
         ]
         let q = PlaybackQueue.shared
         if q.songs.count > 0 {
-            info["MPNowPlayingInfoPropertyQueueIndex"] = q.index
-            info["MPNowPlayingInfoPropertyNumberOfQueueItems"] = q.songs.count
+            info["MPNowPlayingInfoPropertyPlaybackQueueIndex"] = q.index
+            info["MPNowPlayingInfoPropertyPlaybackQueueCount"] = q.songs.count
         }
         if let art = artwork {
             let image = art.size.width < 512 ? scaleUp(art, to: 512) : art
