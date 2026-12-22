@@ -75,9 +75,13 @@ final class ViewController: UITabBarController {
 
     /// 从“发现”页的「快速 K 歌」跳到点歌页并直接弹出键盘
     private func openSearch() {
-        selectedIndex = 1
-        guard let nav = viewControllers?[1] as? UINavigationController,
+        guard let navs = viewControllers, navs.count > 1,
+              let nav = navs[1] as? UINavigationController,
               let search = nav.viewControllers.first as? SearchViewController else { return }
-        search.activateSearch()
+        selectedIndex = 1
+        // 等 Tab 切换完成后再弹键盘，避免与转场动画抢第一响应者
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak search] in
+            search?.activateSearch()
+        }
     }
 }
