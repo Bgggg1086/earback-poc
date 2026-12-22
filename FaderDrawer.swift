@@ -29,7 +29,7 @@ final class FaderDrawerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = Theme2.bgCard
         buildUI()
         refreshSelection()
     }
@@ -66,7 +66,7 @@ final class FaderDrawerViewController: UIViewController {
         let sub = UILabel()
         sub.text = "16 款免费预设（无 VIP 锁）· 边录边实时混音：听到的 = 录到的 = 分享的；伴奏/人声音量拖动即生效"
         sub.font = .systemFont(ofSize: 12)
-        sub.textColor = .secondaryLabel
+        sub.textColor = Theme2.textSecondary
         sub.numberOfLines = 2
         root.addArrangedSubview(sub)
 
@@ -151,7 +151,7 @@ final class FaderDrawerViewController: UIViewController {
         slider.minimumTrackTintColor = Theme.accent
         slider.addTarget(self, action: action, for: .valueChanged)
         valueLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        valueLabel.textColor = .secondaryLabel
+        valueLabel.textColor = Theme2.textSecondary
         valueLabel.textAlignment = .right
         valueLabel.widthAnchor.constraint(equalToConstant: 44).isActive = true
         if max > 2 {
@@ -173,7 +173,7 @@ final class FaderDrawerViewController: UIViewController {
             let on = all[i].id == selectedId
             b.backgroundColor = on ? Theme.accent.withAlphaComponent(0.18) : .secondarySystemBackground
             b.layer.borderColor = (on ? Theme.accent : UIColor.clear).cgColor
-            b.setTitleColor(on ? Theme.accent : .label, for: .normal)
+            b.setTitleColor(on ? Theme.accent : Theme2.textSecondary, for: .normal)
         }
     }
 
