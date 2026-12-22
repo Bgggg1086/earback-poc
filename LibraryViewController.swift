@@ -40,7 +40,15 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { items.count }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        "共 \(items.count) 首 · 已选歌曲保存在本机，随时可唱"
+        "共 \(items.count) 首 · 点歌曲进入听歌页，麦克风可一键开唱"
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.row < items.count else { return }
+        let item = items[indexPath.row]
+        navigationController?.pushViewController(
+            ListeningViewController(song: item.asSong), animated: true)
     }
 
     func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
@@ -53,15 +61,6 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
         Theme2.styleCell(cell)
         let item = items[indexPath.row]
         cell.configure(title: item.title, artist: item.artist, isAcc: item.tag == "伴奏")
-        cell.onSing = { [weak self] in
-            guard let self = self else { return }
-            self.navigationController?.pushViewController(PlayerViewController(song: item.asSong), animated: true)
-        }
-        cell.onListen = { [weak self] in
-            guard let self = self else { return }
-            let vc = PlayerViewController(song: item.asSong, forceOriginal: true)
-            self.navigationController?.pushViewController(vc, animated: true)
-        }
         cell.onMore = { [weak self] in
             guard let self = self else { return }
             self.showMore(item: item, at: indexPath)
@@ -119,49 +118,27 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
 }
 
 private final class SelectedCell: UITableViewCell {
-    var onSing: (() -> Void)?
-    var onListen: (() -> Void)?
     var onMore: (() -> Void)?
 
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
-    private let singBtn = UIButton(type: .system)
-    private let listenBtn = UIButton(type: .system)
     private let moreBtn = UIButton(type: .system)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        selectionStyle = .none
+        selectionStyle = .default
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.textColor = Theme2.textPrimary
         artistLabel.font = .systemFont(ofSize: 12)
         artistLabel.textColor = Theme2.textSecondary
-        singBtn.setTitle("唱", for: .normal)
-        listenBtn.setTitle("听", for: .normal)
         moreBtn.setTitle("···", for: .normal)
-        for b in [singBtn, listenBtn] {
-            var c = UIButton.Configuration.tinted()
-            c.cornerStyle = .capsule
-            c.baseForegroundColor = Theme2.violet
-            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
-            b.configuration = c
-            b.layer.cornerRadius = 12
-            b.layer.borderWidth = 1
-            b.layer.borderColor = Theme2.violet.withAlphaComponent(0.4).cgColor
-            b.clipsToBounds = true
-        }
         moreBtn.setTitleColor(Theme2.textSecondary, for: .normal)
-        singBtn.addTarget(self, action: #selector(sing), for: .touchUpInside)
-        listenBtn.addTarget(self, action: #selector(listen), for: .touchUpInside)
         moreBtn.addTarget(self, action: #selector(more), for: .touchUpInside)
 
         let textStack = UIStackView(arrangedSubviews: [titleLabel, artistLabel])
         textStack.axis = .vertical
         textStack.spacing = 2
-        let btnStack = UIStackView(arrangedSubviews: [singBtn, listenBtn, moreBtn])
-        btnStack.axis = .horizontal
-        btnStack.spacing = 6
-        let root = UIStackView(arrangedSubviews: [textStack, btnStack])
+        let root = UIStackView(arrangedSubviews: [textStack, moreBtn])
         root.axis = .horizontal
         root.alignment = .center
         root.spacing = 8
@@ -182,8 +159,6 @@ private final class SelectedCell: UITableViewCell {
         titleLabel.text = title
         artistLabel.text = artist.isEmpty ? (isAcc ? "伴奏" : "") : artist
     }
-    @objc private func sing() { onSing?() }
-    @objc private func listen() { onListen?() }
     @objc private func more() { onMore?() }
 }
 
@@ -253,7 +228,8 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
         // 歌名后面带时间（最近一版录制时间）
         cell.configure(title: g.title, timeText: RecordedSongsViewController.displayDate(g.takes.first?.startedAt ?? ""),
                        artist: g.artist, count: g.takes.count,
-                       songId: g.takes.first?.songId ?? "", takes: g.takes)
+                       songId: g.takes.first?.songId ?? "", takes: g.takes,
+                       savedCover: g.takes.first?.cover)
         return cell
     }
 
@@ -335,36 +311,26 @@ private final class RecGroupCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(title: String, timeText: String, artist: String, count: Int, songId: String, takes: [TakeMeta]) {
+    func configure(title: String, timeText: String, artist: String, count: Int, songId: String,
+                   takes: [TakeMeta], savedCover: String? = nil) {
         titleLabel.text = title
         timeLabel.text = timeText
         let who = artist.isEmpty ? "" : "\(artist) · "
         subLabel.text = "\(who)已录 \(count) 版 · 点开逐句编辑"
 
-        // 首字占位（先用歌名首字 / 已录封面兜底）
+        // 先显示首字占位，随后异步换成专辑封面
         let ch = title.first.map { String($0) } ?? "♪"
-        let cacheKey = "\(title)|\(artist)"
-        if let cached = Self.coverCache[cacheKey] {
-            icon.image = cached
-        } else {
-            icon.image = Self.placeholder(ch)
-        }
+        let cacheKey = "\(title)|\(artist)|\(songId)"
+        icon.image = Self.coverCache[cacheKey] ?? Self.placeholder(ch)
 
-        // 异步取真实专辑封面（已录作品封面优先：导出时生成的 cover.jpg）
         loadToken += 1
         let token = loadToken
-        let localCover = RecordingStore.takeDir(takeId: takes.first?.takeId ?? "").appendingPathComponent("cover.jpg")
-        if FileManager.default.fileExists(atPath: localCover.path),
-           let img = UIImage(contentsOfFile: localCover.path) {
-            icon.image = img
-            Self.coverCache[cacheKey] = img
-            return
-        }
-        // 线上封面：按歌名+歌手取 /api/play 的 cover 字段
-        MusicAPI.shared.coverURL(title: title, artist: artist, songId: songId) { [weak self] urlStr in
+        // 封面优先级：①录歌时保存的歌单封面直链 ②按歌名+歌手查 /api/play 的 cover
+        // 不再用导出时生成的 cover.jpg（那是用户录音作品封面，不是歌曲专辑图）
+        let applyCover: (String) -> Void = { [weak self] raw in
             guard let self = self, token == self.loadToken else { return }
-            guard let raw = urlStr,
-                  let url = URL(string: raw.hasPrefix("http") ? raw : ServerConfig.base + raw) else { return }
+            let full = raw.hasPrefix("http") ? raw : ServerConfig.base + (raw.hasPrefix("/") ? raw : "/" + raw)
+            guard let url = URL(string: full) else { return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 guard let d = data, let img = UIImage(data: d) else { return }
                 DispatchQueue.main.async {
@@ -373,6 +339,14 @@ private final class RecGroupCell: UITableViewCell {
                     self.icon.image = img
                 }
             }.resume()
+        }
+        if let saved = savedCover, !saved.isEmpty {
+            applyCover(saved)
+        } else {
+            MusicAPI.shared.coverURL(title: title, artist: artist, songId: songId) { [weak self] urlStr in
+                guard let self = self, token == self.loadToken, let raw = urlStr else { return }
+                applyCover(raw)
+            }
         }
     }
 
