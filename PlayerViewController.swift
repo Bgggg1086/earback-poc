@@ -119,7 +119,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         super.viewDidLoad()
         title = "演唱"
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = Theme2.bgDeep
         buildUI()
         // T1-1 音频会话 + 后台播放 + Now Playing + 远程命令
         AudioSessionManager.shared.startObserving()
