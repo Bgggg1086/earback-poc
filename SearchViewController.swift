@@ -96,7 +96,8 @@ final class SearchViewController: UIViewController, UITextFieldDelegate, UITable
         emptyHint.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(emptyHint)
 
-        // 热门歌手横向条
+        // 热门歌手横向条（必须先加到 view 层级，否则下方与 scopeBar/view 的约束会因无共同祖先抛 CoreAutoLayout 异常）
+        view.addSubview(artistBar)
         buildArtistBar()
 
         let safe = view.safeAreaLayoutGuide
