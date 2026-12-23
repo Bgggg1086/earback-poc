@@ -207,8 +207,9 @@ final class PlaylistDetailViewController: UIViewController, UITableViewDataSourc
         let mode = modeControl.selectedSegmentIndex == 1 ? 2 : 0
         UserDefaults.standard.set(mode, forKey: "melody.playMode")
         let queue = orderedQueue(from: songs, startingAt: indexPath.row)
+        // 点哪首就播哪首：关闭「服务端无资源自动跳下一首」，避免点第一首却播了别的歌
         navigationController?.pushViewController(
-            ListeningViewController(song: s, queue: queue, autoSkipOnFailure: true), animated: true)
+            ListeningViewController(song: s, queue: queue, autoSkipOnFailure: false), animated: true)
     }
 
     func tableView(_ tableView: UITableView,
