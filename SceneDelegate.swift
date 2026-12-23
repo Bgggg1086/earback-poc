@@ -15,6 +15,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
 
+        // 若上次闪退，弹窗展示堆栈供一键复制
+        CrashReporter.presentIfNeeded(from: window.rootViewController)
+
         // 换肤：重建根控制器，让所有页面的语义色按新皮肤重取
         NotificationCenter.default.addObserver(
             self, selector: #selector(skinChanged), name: .skinChanged, object: nil)
