@@ -42,8 +42,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private let artistLabel = UILabel()
     private let tagLabel = UILabel()
     private let favBtn = UIButton(type: .system)
-    private let commentBtn = UIButton(type: .system)
-    private let downloadBtn = UIButton(type: .system)
+    /// 演唱麦克风按钮（点进 K 歌页）
+    private let singBtn = UIButton(type: .system)
 
     private let progress = UISlider()
     private let timeLabel = UILabel()
@@ -53,12 +53,6 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
     private let nextBtn = UIButton(type: .system)
     private let listBtn = UIButton(type: .system)
     private let loopBtn = UIButton(type: .system)
-
-    private let toolDevice = UIButton(type: .system)
-    private let toolFx = UIButton(type: .system)
-    private let toolQuality = UIButton(type: .system)
-    private let toolInfo = UIButton(type: .system)
-    private let micFab = UIButton(type: .system)
 
     private let lyricScroll = UIScrollView()
     private let lyricStack = UIStackView()
@@ -246,16 +240,18 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         artistLabel.textColor = Theme2.Player.sub
         artistLabel.textAlignment = .center
 
+        // 黑胶下方只保留「演唱麦克风」与「收藏爱心」两个图标，删掉评论/下载
+        singBtn.setImage(UIImage(systemName: "mic.circle"), for: .normal)
         favBtn.setImage(UIImage(systemName: "heart"), for: .normal)
-        commentBtn.setImage(UIImage(systemName: "bubble.left"), for: .normal)
-        downloadBtn.setImage(UIImage(systemName: "arrow.down.to.line"), for: .normal)
-        for b in [favBtn, commentBtn, downloadBtn] {
+        for b in [singBtn, favBtn] {
             b.tintColor = Theme2.Player.text
             b.translatesAutoresizingMaskIntoConstraints = false
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            b.imageView?.contentMode = .scaleAspectFit
         }
+        singBtn.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
         favBtn.addTarget(self, action: #selector(favTapped), for: .touchUpInside)
-        downloadBtn.addTarget(self, action: #selector(downloadTapped), for: .touchUpInside)
-        commentBtn.addTarget(self, action: #selector(commentTapped), for: .touchUpInside)
         for v in [tagLabel, titleLabel, artistLabel] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
 
         // 歌词（默认显示，点歌名或黑胶可切回唱片视图）
@@ -313,38 +309,15 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         listBtn.addTarget(self, action: #selector(listTapped), for: .touchUpInside)
         refreshBtn.addTarget(self, action: #selector(pullToRefresh), for: .touchUpInside)
 
-        // 工具栏
-        toolDevice.setImage(UIImage(systemName: "rectangle.portrait"), for: .normal)
-        toolFx.setImage(UIImage(systemName: "lightbulb"), for: .normal)
-        toolQuality.setImage(UIImage(systemName: "waveform"), for: .normal)
-        toolInfo.setImage(UIImage(systemName: "info.circle"), for: .normal)
-        for b in [toolDevice, toolFx, toolQuality, toolInfo] {
-            b.tintColor = Theme2.Player.faint
-            b.translatesAutoresizingMaskIntoConstraints = false
-            b.addTarget(self, action: #selector(toolTapped(_:)), for: .touchUpInside)
-        }
-
-        // 麦克风进唱：缩小为右上角小圆钮，不再占据左下角大块面积
-        micFab.setImage(UIImage(systemName: "mic.fill"), for: .normal)
-        micFab.tintColor = .white
-        micFab.backgroundColor = Theme2.violet
-        micFab.layer.cornerRadius = 17
-        micFab.translatesAutoresizingMaskIntoConstraints = false
-        micFab.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
-        view.addSubview(micFab)
-
+        // 播放控制栏（最右 listBtn 点开歌曲列表）
         let controls = UIStackView(arrangedSubviews: [loopBtn, prevBtn, playBtn, nextBtn, listBtn])
         controls.axis = .horizontal; controls.alignment = .center; controls.distribution = .equalSpacing
         controls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(controls)
 
-        let tools = UIStackView(arrangedSubviews: [toolDevice, toolFx, toolQuality, toolInfo])
-        tools.axis = .horizontal; tools.alignment = .center; tools.distribution = .equalSpacing
-        tools.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(tools)
-
-        let actions = UIStackView(arrangedSubviews: [favBtn, commentBtn, downloadBtn])
-        actions.axis = .horizontal; actions.spacing = 36; actions.alignment = .center
+        // 演唱 + 收藏两个图标
+        let actions = UIStackView(arrangedSubviews: [singBtn, favBtn])
+        actions.axis = .horizontal; actions.spacing = 48; actions.alignment = .center
         actions.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(actions)
 
@@ -421,16 +394,9 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
             playBtn.widthAnchor.constraint(equalToConstant: 66), playBtn.heightAnchor.constraint(equalToConstant: 66),
             prevBtn.widthAnchor.constraint(equalToConstant: 32), nextBtn.widthAnchor.constraint(equalToConstant: 32),
 
-            tools.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 18),
-            tools.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            tools.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            tools.bottomAnchor.constraint(lessThanOrEqualTo: H.bottomAnchor, constant: -24),
-
-            micFab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -62),
-            micFab.topAnchor.constraint(equalTo: H.topAnchor, constant: 2),
-            micFab.widthAnchor.constraint(equalToConstant: 34), micFab.heightAnchor.constraint(equalToConstant: 34)
+            controls.bottomAnchor.constraint(lessThanOrEqualTo: H.bottomAnchor, constant: -34)
         ])
-        refreshFavIcon(); updateDownloadIcon()
+        refreshFavIcon()
     }
 
     private func diskImage() -> UIImage {
@@ -712,7 +678,23 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         else { apply() }
         if lyricMode { updateLyrics(at: currentPlayer()?.currentTime ?? 0) }
     }
-    @objc private func listTapped() { showShortToast("队列共 \(queue.count) 首（上下首切换）") }
+    /// 播放控制栏最右「列表」：弹出当前播放队列，点任意一首即切过去
+    @objc private func listTapped() {
+        let vc = QueueListViewController(songs: queue, currentID: song.id)
+        vc.onPick = { [weak self, weak vc] picked in
+            guard let self = self else { return }
+            vc?.dismiss(animated: true) {
+                self.navigationController?.pushViewController(
+                    ListeningViewController(song: picked, queue: self.queue), animated: true)
+            }
+        }
+        vc.modalPresentationStyle = .pageSheet
+        if let sheet = vc.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(vc, animated: true)
+    }
     @objc private func backTapped() {
         if let nav = navigationController, nav.viewControllers.count > 1 {
             nav.popViewController(animated: true)
@@ -721,14 +703,6 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         }
     }
     @objc private func pullToRefresh() { load() }
-    @objc private func commentTapped() { showShortToast("评论功能待开放") }
-    @objc private func toolTapped(_ b: UIButton) {
-        // 灯泡=音效/氛围，不再误跳演唱页；演唱入口统一走右上角麦克风按钮
-        if b == toolFx { showShortToast("点右上角麦克风可进演唱页调音效"); return }
-        if b == toolDevice { showShortToast("当前输出：\(AudioSessionManager.shared.isCarRoute() ? "车机" : "本机扬声器")"); return }
-        if b == toolQuality { showShortToast("极高音质 · 清澈人声"); return }
-        showShortToast("《\(song.title)》")
-    }
 
     // MARK: - 操作
     @objc private func micTapped() {
@@ -740,12 +714,6 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         let added = FavStore.shared.toggleFav(song)
         refreshFavIcon()
         showShortToast(added ? "已加入我喜欢的" : "已取消收藏")
-    }
-    @objc private func downloadTapped() {
-        let pinned = media.isPinned(song: song)
-        media.setPinned(song: song, !pinned)
-        updateDownloadIcon()
-        showShortToast(pinned ? "已移出本地音乐" : "已下载整包，离线可听可唱")
     }
 
     // MARK: - 远程 / Now Playing
@@ -783,17 +751,38 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         guard !lines.isEmpty else { return }
         var idx = 0
         for (i, l) in lines.enumerated() where l.time <= t { idx = i }
-        guard idx != activeIndex else { return }
+        let lineChanged = idx != activeIndex
         activeIndex = idx
         for (i, lab) in lyricLabels.enumerated() {
+            guard i < lines.count else { return }
             let on = i == idx
             lab.font = .systemFont(ofSize: on ? 19 : 15, weight: on ? .semibold : .regular)
             lab.textColor = on ? .white : UIColor.white.withAlphaComponent(0.35)
+            if on && !lines[i].words.isEmpty {
+                // 逐字歌词：已唱到的字高亮白，未唱到的半透明，随播放进度实时刷新
+                lab.attributedText = wordAttributedText(lines[i], at: t)
+            } else {
+                lab.attributedText = nil
+                lab.text = lines[i].text
+            }
         }
-        if lyricMode, idx < lyricLabels.count {
+        if lineChanged && lyricMode, idx < lyricLabels.count {
             scrollLyricToActive(animated: didInitialLyricScroll)
             didInitialLyricScroll = true
         }
+    }
+
+    private func wordAttributedText(_ line: LyricLine, at t: TimeInterval) -> NSAttributedString {
+        let font = UIFont.systemFont(ofSize: 19, weight: .semibold)
+        let out = NSMutableAttributedString()
+        for w in line.words {
+            let sung = t >= w.time
+            let color = sung ? UIColor.white : UIColor.white.withAlphaComponent(0.38)
+            out.append(NSAttributedString(string: w.text, attributes: [
+                .font: font, .foregroundColor: color
+            ]))
+        }
+        return out
     }
 
     /// 当前句滚到歌词区正中（label 在 stack 里，convert 到 scroll 的 content 坐标）
@@ -838,10 +827,6 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         favBtn.tintColor = on ? Theme2.Player.accentRed : Theme2.Player.text
         favBtn.setImage(UIImage(systemName: on ? "heart.fill" : "heart"), for: .normal)
     }
-    private func updateDownloadIcon() {
-        let on = media.isPinned(song: song)
-        downloadBtn.tintColor = on ? Theme2.violetLt : Theme2.Player.text
-    }
     private func showShortToast(_ text: String) {
         let l = UILabel()
         l.text = text; l.textColor = .white
@@ -871,5 +856,85 @@ extension UIImage {
         let p = data.assumingMemoryBound(to: UInt8.self)
         return UIColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255,
                        blue: CGFloat(p[2]) / 255, alpha: 1)
+    }
+}
+
+// MARK: - 播放队列列表（听歌页最右「列表」点开）
+private final class QueueListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+    var onPick: ((Song) -> Void)?
+    private let songs: [Song]
+    private let currentID: String
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let header = UIView()
+    private let titleLabel = UILabel()
+    private let closeBtn = UIButton(type: .system)
+
+    init(songs: [Song], currentID: String) {
+        self.songs = songs
+        self.currentID = currentID
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Theme2.bgDeep
+        header.backgroundColor = Theme2.bgCard
+        titleLabel.text = "播放列表 · \(songs.count) 首"
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = Theme2.textPrimary
+        closeBtn.setTitle("关闭", for: .normal)
+        closeBtn.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        closeBtn.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        for v in [titleLabel, closeBtn] { v.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(v) }
+
+        table.dataSource = self
+        table.delegate = self
+        table.backgroundColor = Theme2.bgDeep
+        table.rowHeight = 58
+        table.separatorColor = Theme2.glassBorder
+        table.tableFooterView = UIView()
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "q")
+        table.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(header)
+        view.addSubview(table)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: view.topAnchor),
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 56),
+            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 20),
+            titleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            closeBtn.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -16),
+            closeBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            table.topAnchor.constraint(equalTo: header.bottomAnchor),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+
+    @objc private func closeTapped() { dismiss(animated: true) }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { songs.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "q", for: indexPath)
+        Theme2.styleCell(cell)
+        let s = songs[indexPath.row]
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = "\(indexPath.row + 1). \(s.title)"
+        c.secondaryText = s.artist
+        c.textProperties.color = s.id == currentID ? Theme2.violet : Theme2.textPrimary
+        c.textProperties.font = .systemFont(ofSize: 15, weight: s.id == currentID ? .semibold : .regular)
+        c.secondaryTextProperties.color = Theme2.textSecondary
+        cell.contentConfiguration = c
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.row < songs.count else { return }
+        onPick?(songs[indexPath.row])
     }
 }
