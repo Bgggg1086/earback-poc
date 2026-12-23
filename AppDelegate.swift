@@ -7,6 +7,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // 崩溃诊断：必须最早安装，捕获任何启动/切页阶段的异常与致命信号
+        CrashReporter.install()
         // 窗口由 SceneDelegate 创建（iOS 13+ 标准生命周期）
         // T3 全局主题：电光紫 tint（曜夜品牌色），尊重系统深浅色不强制 dark
         let tint = UIColor(red: 0.482, green: 0.420, blue: 1.0, alpha: 1)
