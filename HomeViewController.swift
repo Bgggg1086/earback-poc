@@ -80,18 +80,25 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
         let sources: [MusicAPI.PlaylistKind] = [.hot, .extra, .variety, .netease, .lizhi, .mine]
         let lock = NSLock()
         var collected: [MusicAPI.PlaylistKind: [Song]] = [:]
-        // 每个来源独立回调：谁先回来就先用谁的结果刷新，任何一个失败/超时都不影响其他来源。
-        // 旧实现用 DispatchGroup.notify 等全部完成，只要一个请求卡住 20~60s，"最近热播"就一直转圈。
+
+        // 谁先回来就立即刷新，任何一个来源失败/超时都不拖累其他来源
         let refresh: () -> Void = { [weak self] in
             var snapshot: [MusicAPI.PlaylistKind: [Song]] = [:]
             lock.lock(); snapshot = collected; lock.unlock()
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 let mixed = Self.mixedHot(from: snapshot)
-                if !mixed.isEmpty { self.hotSongs = mixed }
-                // 每日推荐(0)/热歌榜(1) 都用混排结果，避免点进去清一色周杰伦
-                if self.playlists.indices.contains(0) { self.playlists[0].songs = self.hotSongs }
-                if self.playlists.indices.contains(1) { self.playlists[1].songs = self.hotSongs }
+                // 优先用多来源混排；若尚未混出结果，先用 /api/hot 兜底保证首页绝不空
+                let fallback = (snapshot[.hot] ?? []).filter { !$0.isAccompaniment }
+                let display = mixed.isEmpty ? Array(fallback.prefix(30)) : mixed
+                if !display.isEmpty { self.hotSongs = display }
+                // 每日推荐(0) = 多来源混排；热歌榜(1) = /api/hot 前 30 首，两者各自独立有内容
+                if self.playlists.indices.contains(0) {
+                    self.playlists[0].songs = mixed.isEmpty ? Array(fallback.prefix(30)) : mixed
+                }
+                if self.playlists.indices.contains(1) {
+                    self.playlists[1].songs = Array(fallback.prefix(30))
+                }
                 self.table.reloadData()
             }
         }
@@ -103,10 +110,9 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
                 }
             }
         }
-        // 其余歌单横滑卡片（周杰伦专题 / 李志 / 网易云精选等）独立拉，保留专题语境
+        // 其余歌单横滑卡片（心动模式 / 周杰伦专题 / 李志 / 网易云精选等）独立拉
         for i in playlists.indices {
             let kind = playlists[i].kind
-            // 前两张已用混排结果，跳过网络请求
             if i == 0 || i == 1 { continue }
             api.playlist(kind) { [weak self] result in
                 if case .success(let list) = result {
@@ -191,11 +197,21 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
                 guard let self = self, idx < self.playlists.count else { return }
                 self.openPlaylist(self.playlists[idx])
             }
+            // 卡片右下角播放圆钮：直接播放该歌单第一首（此前未绑定事件，点了没反应）
+            c.onPlayAll = { [weak self] idx in
+                guard let self = self, idx < self.playlists.count else { return }
+                let p = self.playlists[idx]
+                guard let first = p.songs.first else {
+                    self.openPlaylist(p)
+                    return
+                }
+                self.openSong(first, queue: p.songs)
+            }
             return c
         case .hotHeader:
             let c = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
             var cfg = UIListContentConfiguration.cell()
-            cfg.text = "最近热播"
+            cfg.text = "推荐歌曲"
             cfg.textProperties.color = Theme2.textPrimary
             cfg.textProperties.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
             c.contentConfiguration = cfg
@@ -205,7 +221,7 @@ final class HomeViewController: UIViewController, UITableViewDataSource, UITable
         case .hotEmpty:
             let c = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
             var cfg = UIListContentConfiguration.subtitleCell()
-            cfg.text = "正在加载热播…"
+            cfg.text = "正在加载推荐歌曲…"
             cfg.textProperties.color = Theme2.textSecondary
             cfg.secondaryText = nil
             c.contentConfiguration = cfg
@@ -301,6 +317,7 @@ private final class BannerCell: UITableViewCell {
 // MARK: - 歌单横滑
 private final class PlaylistStripCell: UITableViewCell, UICollectionViewDataSource, UICollectionViewDelegate {
     var onTap: ((Int) -> Void)?
+    var onPlayAll: ((Int) -> Void)?
     private var items: [HomeViewController.Playlist] = []
     private let cv: UICollectionView = {
         let l = UICollectionViewFlowLayout()
@@ -339,12 +356,14 @@ private final class PlaylistStripCell: UITableViewCell, UICollectionViewDataSour
         let p = items[ip.item]
         c.configure(title: p.title, sub: p.subtitle, theme: p.theme, count: p.songs.count,
                     coverSong: p.songs.first)
+        c.onPlay = { [weak self] in self?.onPlayAll?(ip.item) }
         return c
     }
     func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { onTap?(ip.item) }
 }
 
 private final class PLCells: UICollectionViewCell {
+    var onPlay: (() -> Void)?
     private let art = UIView()
     private let cover = UIImageView()
     private let name = UILabel()
@@ -393,6 +412,7 @@ private final class PLCells: UICollectionViewCell {
         cfg.baseBackgroundColor = .white.withAlphaComponent(0.92)
         cfg.baseForegroundColor = .black
         play.configuration = cfg
+        play.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
         play.translatesAutoresizingMaskIntoConstraints = false
         art.addSubview(play)
 
@@ -420,6 +440,7 @@ private final class PLCells: UICollectionViewCell {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    @objc private func playTapped() { onPlay?() }
     func configure(title: String, sub s: String, theme: Int, count: Int, coverSong: Song? = nil) {
         name.text = title
         sub.text = count > 0 ? "\(s) · \(count) 首" : s
