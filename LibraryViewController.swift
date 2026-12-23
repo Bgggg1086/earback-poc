@@ -1,6 +1,92 @@
 import UIKit
 import AVFoundation
 
+// MARK: - 页面顶部 Melody Logo + 标题（已选 / 已录 共用）
+private final class MelodyHeaderView: UIView {
+    private let titleLabel = UILabel()
+    let subtitleLabel = UILabel()
+
+    init(title: String, subtitle: String) {
+        super.init(frame: .zero)
+        backgroundColor = Theme2.bgDeep
+
+        // Melody 品牌 Logo：渐变圆角徽章 + 音符
+        let logo = UIView()
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        logo.layer.cornerRadius = 13
+        logo.layer.cornerCurve = .continuous
+        logo.clipsToBounds = true
+        let grad = Theme2.brandGradientLayer(CGRect(x: 0, y: 0, width: 46, height: 46))
+        grad.cornerRadius = 13
+        logo.layer.insertSublayer(grad, at: 0)
+        let mark = UIImageView(image: UIImage(systemName: "music.note"))
+        mark.tintColor = .white
+        mark.contentMode = .scaleAspectFit
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        logo.addSubview(mark)
+
+        brandLabel.text = "Melody"
+        brandLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        brandLabel.textColor = Theme2.violet
+        brandLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 24, weight: .bold)
+        titleLabel.textColor = Theme2.textPrimary
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        subtitleLabel.text = subtitle
+        subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        subtitleLabel.textColor = Theme2.textSecondary
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let textStack = UIStackView(arrangedSubviews: [brandLabel, titleLabel, subtitleLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(logo)
+        addSubview(textStack)
+        NSLayoutConstraint.activate([
+            logo.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            logo.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+            logo.widthAnchor.constraint(equalToConstant: 46),
+            logo.heightAnchor.constraint(equalToConstant: 46),
+            mark.centerXAnchor.constraint(equalTo: logo.centerXAnchor),
+            mark.centerYAnchor.constraint(equalTo: logo.centerYAnchor),
+            mark.widthAnchor.constraint(equalToConstant: 24),
+            mark.heightAnchor.constraint(equalToConstant: 24),
+
+            textStack.leadingAnchor.constraint(equalTo: logo.trailingAnchor, constant: 12),
+            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            textStack.centerYAnchor.constraint(equalTo: logo.centerYAnchor)
+        ])
+    }
+    private let brandLabel = UILabel()
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let g = layer.sublayers?.first(where: { $0 is CAGradientLayer }) as? CAGradientLayer {
+            g.frame = CGRect(x: 0, y: 0, width: 46, height: 46)
+        }
+    }
+}
+
+/// 把自定义 Logo 头部挂到 table 顶部，避免 tableHeaderView 宽度错位
+private func attachMelodyHeader(_ table: UITableView, title: String, subtitle: String) -> MelodyHeaderView {
+    let h = MelodyHeaderView(title: title, subtitle: subtitle)
+    h.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: 96)
+    table.tableHeaderView = h
+    return h
+}
+
+private func refreshMelodyHeader(_ table: UITableView, subtitle: String) {
+    guard let h = table.tableHeaderView as? MelodyHeaderView else { return }
+    h.subtitleLabel.text = subtitle
+    h.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: 96)
+    table.tableHeaderView = h
+}
+
 // MARK: - 已选歌曲页（#7）
 /// 行布局：左歌名+歌手，右「唱」「听」按钮 + 「···」(分享/删除)。顶部显示占用容量。
 final class SelectedSongsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
@@ -29,11 +115,18 @@ final class SelectedSongsViewController: UIViewController, UITableViewDataSource
         ])
         // #12 底部留白，避免最后一行被 TabBar 遮挡
         table.contentInset.bottom = 24
+        attachMelodyHeader(table, title: "已选歌曲", subtitle: "共 \(items.count) 首 · 点歌曲进入听歌页")
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        refreshMelodyHeader(table, subtitle: "共 \(items.count) 首 · 点歌曲进入听歌页")
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         items = SelectedStore.all
+        refreshMelodyHeader(table, subtitle: "共 \(items.count) 首 · 点歌曲进入听歌页")
         table.reloadData()
     }
 
@@ -188,11 +281,20 @@ final class RecordedSongsViewController: UIViewController, UITableViewDataSource
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         table.contentInset.bottom = 24
+        attachMelodyHeader(table, title: "已录歌曲", subtitle: "共 \(groups.count) 首 · 已用 0 MB")
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let mb = Double(RecordingStore.usedBytes()) / 1024 / 1024
+        refreshMelodyHeader(table, subtitle: "共 \(groups.count) 首 · 已用 \(String(format: "%.0f", mb)) MB")
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         groups = RecordingStore.grouped()
+        let mb = Double(RecordingStore.usedBytes()) / 1024 / 1024
+        refreshMelodyHeader(table, subtitle: "共 \(groups.count) 首 · 已用 \(String(format: "%.0f", mb)) MB")
         table.reloadData()
     }
 
@@ -340,7 +442,8 @@ private final class RecGroupCell: UITableViewCell {
                 }
             }.resume()
         }
-        if let saved = savedCover, !saved.isEmpty {
+        // 只有服务端真实专辑封面直链才直接用；导出生成的 cover.jpg（用户录音作品封面）一律跳过，走 coverURL 兜底
+        if let saved = savedCover, !saved.isEmpty, !saved.lowercased().contains("cover.jpg") {
             applyCover(saved)
         } else {
             MusicAPI.shared.coverURL(title: title, artist: artist, songId: songId) { [weak self] urlStr in
