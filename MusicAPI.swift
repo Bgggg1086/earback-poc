@@ -423,17 +423,59 @@ final class MusicAPI {
             completion(cached as String)
             return
         }
+        let finish: (String?) -> Void = { raw in
+            if let raw = raw, !raw.isEmpty { MusicAPI.coverURLCache.setObject(raw as NSString, forKey: ck) }
+            completion(raw)
+        }
         guard let url = makeURL(path: "/api/play", query: [
             "id": songId, "t": title, "a": artist
-        ]) else { completion(nil); return }
-        getJSON(url) { result in
+        ]) else { finish(nil); return }
+        getJSON(url) { [weak self] result in
             if case .success(let dict) = result,
                let raw = dict["cover"] as? String, !raw.isEmpty {
-                MusicAPI.coverURLCache.setObject(raw as NSString, forKey: ck)
-                completion(raw)
+                finish(raw)
             } else {
-                completion(nil)
+                // hot/lizhi/variety 歌单服务端常不带 cover，用 iTunes 公开接口按歌名补专辑封面
+                self?.itunesCover(title: title, artist: artist) { finish($0) }
             }
+        }
+    }
+
+    /// iTunes Search API 兜底专辑封面（免鉴权、覆盖广），返回 600x600 高清图
+    private func itunesCover(title: String, artist: String, completion: @escaping (String?) -> Void) {
+        let queryArtist = !artist.isEmpty
+        let search: (String, @escaping (String?) -> Void) -> Void = { term, done in
+            guard var comps = URLComponents(string: "https://itunes.apple.com/search") else { done(nil); return }
+            comps.queryItems = [
+                URLQueryItem(name: "term", value: term),
+                URLQueryItem(name: "entity", value: "song"),
+                URLQueryItem(name: "limit", value: "8")
+            ]
+            guard let url = comps.url else { done(nil); return }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let data = data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let results = obj["results"] as? [[String: Any]], !results.isEmpty else { done(nil); return }
+                let big: (String) -> String = { $0.replacingOccurrences(of: "100x100bb", with: "600x600bb") }
+                let t = title.lowercased()
+                let a = artist.lowercased()
+                for r in results {
+                    let rt = ((r["trackName"] as? String) ?? "").lowercased()
+                    let ra = ((r["artistName"] as? String) ?? "").lowercased()
+                    if rt.contains(t) && (a.isEmpty || ra.contains(a) || a.contains(ra)),
+                       let art = r["artworkUrl100"] as? String {
+                        done(big(art)); return
+                    }
+                }
+                if let art = results.first?["artworkUrl100"] as? String { done(big(art)) }
+                else { done(nil) }
+            }.resume()
+        }
+        let term = queryArtist ? "\(title) \(artist)" : title
+        search(term) { [weak self] url in
+            if let url = url { completion(url); return }
+            if queryArtist { search(title, completion) }
+            else { completion(nil) }
         }
     }
 
@@ -516,15 +558,36 @@ final class MusicAPI {
     }
 }
 
-// MARK: - LRC 歌词解析（整行时间戳）
+// MARK: - LRC / QRC / XLYRIC 歌词解析（整行 + 逐字时间戳）
 
-struct LyricLine {
+struct LyricWord {
     let time: TimeInterval
     let text: String
 }
 
+struct LyricLine {
+    let time: TimeInterval
+    let text: String
+    /// 非空表示逐字歌词，供播放时逐字高亮
+    var words: [LyricWord] = []
+}
+
 enum LRC {
-    private static let timestampRegex = try! NSRegularExpression(pattern: "\\[(\\d{1,2}):(\\d{1,2})(?:(?:\\.|:)(\\d{1,3}))?\\]")
+    /// [mm:ss.xx] 或 网易云 [mm:ss.xx,0.20]
+    private static let timestampRegex = try! NSRegularExpression(pattern: "\\[(\\d{1,2}):(\\d{1,2})(?:(?:\\.|:)(\\d{1,3}))?(?:,\\d+)?\\]")
+    /// QQ 音乐 QRC 词级标签 <mm:ss.xx>
+    private static let qrcTagRegex = try! NSRegularExpression(pattern: "<(\\d{1,2}):(\\d{1,2})(?:\\.(\\d{1,3}))?>")
+
+    private static func timeOf(_ m: NSTextCheckingResult, _ ns: NSString, group: Int = 1) -> TimeInterval {
+        let mm = Double(ns.substring(with: m.range(at: group))) ?? 0
+        let ss = Double(ns.substring(with: m.range(at: group + 1))) ?? 0
+        var frac = 0.0
+        if m.range(at: group + 2).location != NSNotFound {
+            let fs = ns.substring(with: m.range(at: group + 2))
+            frac = (Double(fs) ?? 0) / pow(10.0, Double(fs.count))
+        }
+        return mm * 60.0 + ss + frac
+    }
 
     static func parse(_ raw: String) -> [LyricLine] {
         var out: [LyricLine] = []
@@ -535,18 +598,61 @@ enum LRC {
             let ms = timestampRegex.matches(in: line, options: [], range: NSRange(location: 0, length: ns.length))
             if ms.isEmpty { continue }
 
-            var times: [TimeInterval] = []
-            for m in ms {
-                let mm = Double(ns.substring(with: m.range(at: 1))) ?? 0
-                let ss = Double(ns.substring(with: m.range(at: 2))) ?? 0
-                var frac = 0.0
-                if m.range(at: 3).location != NSNotFound {
-                    let fs = ns.substring(with: m.range(at: 3))
-                    frac = (Double(fs) ?? 0) / pow(10.0, Double(fs.count))
+            // 1) QRC 逐字：[行首时间]字<时间>字<时间>...
+            let qrc = qrcTagRegex.matches(in: line, options: [], range: NSRange(location: 0, length: ns.length))
+            if !qrc.isEmpty {
+                let lineTime = timeOf(ms[0], ns)
+                var words: [LyricWord] = []
+                var cursor = ms[0].range.location + ms[0].range.length
+                for tag in qrc {
+                    let seg = ns.substring(with: NSRange(location: cursor, length: max(0, tag.range.location - cursor)))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !seg.isEmpty {
+                        words.append(LyricWord(time: words.isEmpty ? lineTime : timeOf(tag, ns, group: 1), text: seg))
+                    }
+                    cursor = tag.range.location + tag.range.length
                 }
-                times.append(mm * 60.0 + ss + frac)
+                let tail = ns.substring(from: min(cursor, ns.length)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty {
+                    words.append(LyricWord(time: qrc.last.map { timeOf($0, ns, group: 1) } ?? lineTime, text: tail))
+                }
+                let full = words.map { $0.text }.joined()
+                if full.isEmpty || isMeta(full) { continue }
+                out.append(LyricLine(time: words.first?.time ?? lineTime, text: full, words: words))
+                continue
             }
 
+            // 2) 判断是否为内联逐字（网易云 XLYRIC：[00:12.34]我[00:12.54]的）
+            //    普通 LRC 的多个时间戳连续排在行首，时间戳之间夹着文字才是逐字
+            var inlineWord = false
+            if ms.count > 1 {
+                for i in 0..<(ms.count - 1) {
+                    let between = ns.substring(with: NSRange(
+                        location: ms[i].range.location + ms[i].range.length,
+                        length: max(0, ms[i + 1].range.location - ms[i].range.location - ms[i].range.length)))
+                    if !between.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        inlineWord = true
+                        break
+                    }
+                }
+            }
+            if inlineWord {
+                var words: [LyricWord] = []
+                for (i, m) in ms.enumerated() {
+                    let start = m.range.location + m.range.length
+                    let end = (i + 1 < ms.count) ? ms[i + 1].range.location : ns.length
+                    let seg = ns.substring(with: NSRange(location: start, length: max(0, end - start)))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !seg.isEmpty { words.append(LyricWord(time: timeOf(m, ns), text: seg)) }
+                }
+                let full = words.map { $0.text }.joined()
+                if full.isEmpty || isMeta(full) { continue }
+                out.append(LyricLine(time: words[0].time, text: full, words: words))
+                continue
+            }
+
+            // 3) 普通整行 LRC：行首一个或多个时间戳共享同一句歌词
+            let times = ms.map { timeOf($0, ns) }
             guard let last = ms.last else { continue }
             let start = last.range.location + last.range.length
             if start >= ns.length { continue }
