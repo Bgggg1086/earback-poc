@@ -37,9 +37,10 @@ private func crashExceptionHandler(_ exc: NSException) {
 
 private func crashSignalHandler(_ sig: Int32) {
     guard let path = crashReportCPath else { return }
-    let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+    // 用 O_APPEND：NSException handler 已先写入 reason，信号处理器不可覆盖它
+    let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
     guard fd >= 0 else { return }
-    let head = "FATAL SIGNAL: \(sig)\n"
+    let head = "\n--- FATAL SIGNAL: \(sig) ---\n"
     head.withCString { _ = write(fd, $0, strlen($0)) }
     // Darwin 的 backtrace 参数类型是 UnsafeMutablePointer<UnsafeMutableRawPointer?>!
     var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
