@@ -34,7 +34,8 @@ final class ViewController: UITabBarController {
         ]
         viewControllers = items.map { vc, tabTitle, icon, selIcon in
             let nav = UINavigationController(rootViewController: vc)
-            nav.navigationBar.prefersLargeTitles = true
+            // 点歌页关闭大标题：iOS 26/27 下「Tab 切换 + LargeTitle + 输入框」组合易触发系统级崩溃
+            nav.navigationBar.prefersLargeTitles = (tabTitle != "点歌")
             Theme2.applyBarAppearance(nav: nav.navigationBar, tab: nil)
             let item = UITabBarItem(title: tabTitle,
                                     image: UIImage(systemName: icon),
@@ -73,15 +74,16 @@ final class ViewController: UITabBarController {
         present(nav, animated: true)
     }
 
-    /// 从“发现”页的「快速 K 歌」跳到点歌页并直接弹出键盘
+    /// 从“发现”页的「快速 K 歌」跳到点歌页并弹出键盘
     private func openSearch() {
         guard let navs = viewControllers, navs.count > 1,
-              let nav = navs[1] as? UINavigationController,
-              let search = nav.viewControllers.first as? SearchViewController else { return }
+              let nav = navs[1] as? UINavigationController else { return }
         selectedIndex = 1
-        // 等 Tab 切换完成后再弹键盘，避免与转场动画抢第一响应者
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak search] in
-            search?.activateSearch()
+        // 等 Tab 切换与转场动画彻底结束后再尝试弹键盘，避免与系统转场抢第一响应者
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak nav] in
+            guard let nav = nav, nav.view.window != nil,
+                  let search = nav.viewControllers.first as? SearchViewController else { return }
+            search.activateSearch()
         }
     }
 }
