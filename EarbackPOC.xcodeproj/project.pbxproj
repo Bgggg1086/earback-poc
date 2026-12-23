@@ -13,6 +13,7 @@
 		C01000000000000000000002 /* KeyShifter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000002 /* KeyShifter.swift */; };
 		C01000000000000000000003 /* ExportKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000003 /* ExportKit.swift */; };
 		C01000000000000000000004 /* FaderDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000004 /* FaderDrawer.swift */; };
+		C01000000000000000000005 /* CrashReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02000000000000000000005 /* CrashReporter.swift */; };
 		A01000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000001 /* AppDelegate.swift */; };
 		A01000000000000000000002 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000002 /* ViewController.swift */; };
 		A01000000000000000000003 /* RemoteIOEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000003 /* RemoteIOEngine.swift */; };
@@ -77,6 +78,7 @@
 		C02000000000000000000002 /* KeyShifter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyShifter.swift; sourceTree = "<group>"; };
 		C02000000000000000000003 /* ExportKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportKit.swift; sourceTree = "<group>"; };
 		C02000000000000000000004 /* FaderDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaderDrawer.swift; sourceTree = "<group>"; };
+		C02000000000000000000005 /* CrashReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReporter.swift; sourceTree = "<group>"; };
 		A02000000000000000000004 /* EarbackPOC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EarbackPOC.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F02000000000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A02000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -182,6 +184,7 @@
 				C02000000000000000000002 /* KeyShifter.swift */,
 				C02000000000000000000003 /* ExportKit.swift */,
 				C02000000000000000000004 /* FaderDrawer.swift */,
+				C02000000000000000000005 /* CrashReporter.swift */,
 				B02000000000000000000001 /* VbrTag.c */,
 				B02000000000000000000002 /* bitstream.c */,
 				B02000000000000000000003 /* encoder.c */,
@@ -322,6 +325,7 @@
 				C01000000000000000000002 /* KeyShifter.swift in Sources */,
 				C01000000000000000000003 /* ExportKit.swift in Sources */,
 				C01000000000000000000004 /* FaderDrawer.swift in Sources */,
+				C01000000000000000000005 /* CrashReporter.swift in Sources */,
 				B01000000000000000000001 /* VbrTag.c in Sources */,
 				B01000000000000000000002 /* bitstream.c in Sources */,
 				B01000000000000000000003 /* encoder.c in Sources */,
