@@ -13,6 +13,7 @@ final class LocalMusicViewController: UIViewController, UITableViewDataSource, U
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hidesBottomBarWhenPushed = true
         title = "本地音乐"
         view.backgroundColor = Theme2.bgDeep
         navigationItem.largeTitleDisplayMode = .never
