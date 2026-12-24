@@ -27,6 +27,20 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
     private let infoView = UIView()
     private let titleLabel = UILabel()
     private let noteLabel = UILabel()
+
+    // 播放条：播放/暂停 + 可拖拽进度条
+    private let playerCard = UIView()
+    private let playBtn = UIButton(type: .system)
+    private let progressSlider = UISlider()
+    private let timeLabel = UILabel()
+    private var playTimer: Timer?
+    private var isSeeking = false
+
+    // 调音区默认收起，点「调音设置」展开
+    private let tuneToggle = UIButton(type: .system)
+    private let tuneStack = UIStackView()
+    private var tuneExpanded = false
+
     private let tabSwitch = UISegmentedControl(items: ["经典调音", "AI 调音"])
     private let fxCollection = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
     private let voiceSlider = UISlider()
@@ -60,7 +74,10 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit { player?.stop() }
+    deinit {
+        playTimer?.invalidate()
+        player?.stop()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -153,15 +170,93 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
             editBtn.trailingAnchor.constraint(equalTo: infoView.trailingAnchor, constant: -12)
         ])
 
+        // 播放条：播放/暂停 + 可拖拽进度条
+        playerCard.backgroundColor = Theme2.bgCard
+        playerCard.layer.cornerRadius = 14
+        playerCard.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(playerCard)
+
+        var pcfg = UIButton.Configuration.plain()
+        pcfg.image = UIImage(systemName: "play.circle.fill")
+        pcfg.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 34)
+        pcfg.baseForegroundColor = Theme.accent
+        pcfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        playBtn.configuration = pcfg
+        playBtn.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
+        playBtn.translatesAutoresizingMaskIntoConstraints = false
+        playerCard.addSubview(playBtn)
+
+        progressSlider.minimumValue = 0
+        progressSlider.maximumValue = 1
+        progressSlider.value = 0
+        progressSlider.minimumTrackTintColor = Theme.accent
+        progressSlider.maximumTrackTintColor = Theme2.textTertiary
+        progressSlider.addTarget(self, action: #selector(seekBegin), for: .touchDown)
+        progressSlider.addTarget(self, action: #selector(seekChanged), for: .valueChanged)
+        progressSlider.addTarget(self, action: #selector(seekEnd), for: .touchUpInside)
+        progressSlider.addTarget(self, action: #selector(seekEnd), for: .touchUpOutside)
+        progressSlider.addTarget(self, action: #selector(seekEnd), for: .touchCancel)
+        progressSlider.translatesAutoresizingMaskIntoConstraints = false
+        playerCard.addSubview(progressSlider)
+
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        timeLabel.textColor = Theme2.textSecondary
+        timeLabel.text = "0:00 / 0:00"
+        timeLabel.translatesAutoresizingMaskIntoConstraints = false
+        playerCard.addSubview(timeLabel)
+
+        NSLayoutConstraint.activate([
+            playerCard.topAnchor.constraint(equalTo: infoView.bottomAnchor, constant: 14),
+            playerCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            playerCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            playBtn.leadingAnchor.constraint(equalTo: playerCard.leadingAnchor, constant: 10),
+            playBtn.centerYAnchor.constraint(equalTo: playerCard.centerYAnchor),
+            playBtn.widthAnchor.constraint(equalToConstant: 40),
+            playBtn.heightAnchor.constraint(equalToConstant: 40),
+            progressSlider.leadingAnchor.constraint(equalTo: playBtn.trailingAnchor, constant: 8),
+            progressSlider.trailingAnchor.constraint(equalTo: playerCard.trailingAnchor, constant: -12),
+            progressSlider.topAnchor.constraint(equalTo: playerCard.topAnchor, constant: 10),
+            timeLabel.leadingAnchor.constraint(equalTo: progressSlider.leadingAnchor),
+            timeLabel.trailingAnchor.constraint(equalTo: progressSlider.trailingAnchor),
+            timeLabel.topAnchor.constraint(equalTo: progressSlider.bottomAnchor, constant: 2),
+            timeLabel.bottomAnchor.constraint(equalTo: playerCard.bottomAnchor, constant: -8)
+        ])
+
+        // 调音展开/收起开关（默认收起，进入后界面清爽）
+        tuneToggle.setTitle("调音设置  ▾", for: .normal)
+        tuneToggle.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        tuneToggle.setTitleColor(Theme.accent, for: .normal)
+        tuneToggle.addTarget(self, action: #selector(tuneToggleTapped), for: .touchUpInside)
+        tuneToggle.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(tuneToggle)
+        NSLayoutConstraint.activate([
+            tuneToggle.topAnchor.constraint(equalTo: playerCard.bottomAnchor, constant: 14),
+            tuneToggle.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            tuneToggle.heightAnchor.constraint(equalToConstant: 36)
+        ])
+
+        // 调音内容容器（默认隐藏，点开关展开）
+        tuneStack.axis = .vertical
+        tuneStack.alignment = .center
+        tuneStack.spacing = 8
+        tuneStack.translatesAutoresizingMaskIntoConstraints = false
+        tuneStack.isHidden = true
+        scroll.addSubview(tuneStack)
+        NSLayoutConstraint.activate([
+            tuneStack.topAnchor.constraint(equalTo: tuneToggle.bottomAnchor, constant: 8),
+            tuneStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tuneStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tuneStack.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -16)
+        ])
+
         // Tab 经典/AI
         tabSwitch.selectedSegmentIndex = 0
         tabSwitch.addTarget(self, action: #selector(tabChanged), for: .valueChanged)
         tabSwitch.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(tabSwitch)
+        tuneStack.addArrangedSubview(tabSwitch)
         NSLayoutConstraint.activate([
-            tabSwitch.topAnchor.constraint(equalTo: infoView.bottomAnchor, constant: 18),
-            tabSwitch.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            tabSwitch.widthAnchor.constraint(equalToConstant: 240)
+            tabSwitch.widthAnchor.constraint(equalToConstant: 240),
+            tabSwitch.heightAnchor.constraint(equalToConstant: 32)
         ])
 
         // 音效网格
@@ -176,11 +271,9 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         fxCollection.delegate = self
         fxCollection.backgroundColor = .clear
         fxCollection.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(fxCollection)
+        tuneStack.addArrangedSubview(fxCollection)
         NSLayoutConstraint.activate([
-            fxCollection.topAnchor.constraint(equalTo: tabSwitch.bottomAnchor, constant: 8),
-            fxCollection.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            fxCollection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            fxCollection.widthAnchor.constraint(equalTo: tuneStack.widthAnchor),
             fxCollection.heightAnchor.constraint(equalToConstant: 300)
         ])
 
@@ -198,23 +291,18 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         volStack.axis = .vertical
         volStack.spacing = 10
         volStack.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(volStack)
+        tuneStack.addArrangedSubview(volStack)
         NSLayoutConstraint.activate([
-            volStack.topAnchor.constraint(equalTo: fxCollection.bottomAnchor, constant: 8),
-            volStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            volStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20)
+            volStack.widthAnchor.constraint(equalTo: tuneStack.widthAnchor, constant: -40)
         ])
 
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = Theme2.textSecondary
         statusLabel.numberOfLines = 3
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(statusLabel)
+        tuneStack.addArrangedSubview(statusLabel)
         NSLayoutConstraint.activate([
-            statusLabel.topAnchor.constraint(equalTo: volStack.bottomAnchor, constant: 14),
-            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            statusLabel.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -16)
+            statusLabel.widthAnchor.constraint(equalTo: tuneStack.widthAnchor, constant: -40)
         ])
 
         // 底部工具条（固定）
@@ -301,7 +389,93 @@ final class MixingEditorViewController: UIViewController, AVAudioPlayerDelegate 
         let target = FileManager.default.fileExists(atPath: url.path) ? url : RecordingStore.shareableURL(takeId: meta.takeId)
         player = try? AVAudioPlayer(contentsOf: target)
         player?.delegate = self
+        player?.volume = min(1, voiceSlider.value)
         player?.prepareToPlay()
+        progressSlider.maximumValue = Float(player?.duration ?? 0)
+        progressSlider.value = 0
+        updateTimeLabel()
+    }
+
+    // MARK: - 播放与进度条
+
+    private func fmtTime(_ t: TimeInterval) -> String {
+        guard t.isFinite, t >= 0 else { return "0:00" }
+        let s = Int(t)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private func updateTimeLabel() {
+        timeLabel.text = "\(fmtTime(player?.currentTime ?? 0)) / \(fmtTime(player?.duration ?? 0))"
+    }
+
+    private func setPlayIcon(_ playing: Bool) {
+        var cfg = playBtn.configuration ?? UIButton.Configuration.plain()
+        cfg.image = UIImage(systemName: playing ? "pause.circle.fill" : "play.circle.fill")
+        cfg.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 34)
+        cfg.baseForegroundColor = Theme.accent
+        playBtn.configuration = cfg
+    }
+
+    private func startPlayTimer() {
+        playTimer?.invalidate()
+        playTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self = self, let p = self.player else { return }
+            if !self.isSeeking {
+                self.progressSlider.value = Float(p.currentTime)
+                self.updateTimeLabel()
+            }
+        }
+    }
+
+    @objc private func playTapped() {
+        guard let p = player else { return }
+        if p.isPlaying {
+            p.pause()
+            setPlayIcon(false)
+            playTimer?.invalidate()
+        } else {
+            if p.currentTime >= p.duration - 0.05 {
+                p.currentTime = 0
+                progressSlider.value = 0
+            }
+            p.play()
+            setPlayIcon(true)
+            startPlayTimer()
+        }
+    }
+
+    @objc private func seekBegin() { isSeeking = true }
+
+    @objc private func seekChanged() {
+        timeLabel.text = "\(fmtTime(TimeInterval(progressSlider.value))) / \(fmtTime(player?.duration ?? 0))"
+    }
+
+    @objc private func seekEnd() {
+        player?.currentTime = TimeInterval(progressSlider.value)
+        isSeeking = false
+        updateTimeLabel()
+    }
+
+    @objc private func tuneToggleTapped() {
+        tuneExpanded.toggle()
+        tuneToggle.setTitle(tuneExpanded ? "调音设置  ▴" : "调音设置  ▾", for: .normal)
+        if tuneExpanded {
+            tuneStack.isHidden = false
+            tuneStack.alpha = 0
+            UIView.animate(withDuration: 0.2) { self.tuneStack.alpha = 1 }
+        } else {
+            UIView.animate(withDuration: 0.2, animations: { self.tuneStack.alpha = 0 }) { _ in
+                self.tuneStack.isHidden = true
+                self.tuneStack.alpha = 1
+            }
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        playTimer?.invalidate()
+        setPlayIcon(false)
+        progressSlider.value = 0
+        updateTimeLabel()
     }
 
     private func updateStatus() {
