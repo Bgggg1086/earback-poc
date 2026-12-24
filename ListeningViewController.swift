@@ -81,6 +81,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hidesBottomBarWhenPushed = true   // 点歌/听歌二级页隐藏底部功能栏，仅保留左上角返回键
         view.backgroundColor = Theme2.Player.bottom
         buildUI()
         applyLyricMode(animated: false)
