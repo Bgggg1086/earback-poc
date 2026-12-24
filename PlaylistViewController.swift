@@ -8,6 +8,7 @@ final class PlaylistViewController: UIViewController, UITableViewDataSource, UIT
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hidesBottomBarWhenPushed = true
         title = "我的歌单"
         view.backgroundColor = Theme2.bgDeep
         navigationItem.largeTitleDisplayMode = .never
@@ -136,6 +137,7 @@ final class PlaylistDetailViewController: UIViewController, UITableViewDataSourc
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hidesBottomBarWhenPushed = true
         title = titleText
         view.backgroundColor = Theme2.bgDeep
 
@@ -238,6 +240,7 @@ final class RecentSongsViewController: UIViewController, UITableViewDataSource, 
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hidesBottomBarWhenPushed = true
         title = "最近播放"
         view.backgroundColor = Theme2.bgDeep
         if let last = RecentStore.last { songs = [last] }
