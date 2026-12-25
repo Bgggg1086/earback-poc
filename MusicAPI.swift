@@ -102,21 +102,36 @@ enum AccIndex {
         return out
     }
 
+    /// 独立伴奏/纯音乐条目（如「理想（伴奏）」）：与同名原唱隔离，不串用自动匹配映射
+    static func isAccompanimentTitle(_ s: String) -> Bool {
+        let lower = s.lowercased()
+        return lower.contains("伴奏") || lower.contains("纯音乐")
+            || lower.contains("instrumental") || lower.contains("(inst")
+    }
+
+    /// 索引 key：标准歌名 + 独立伴奏隔离后缀
+    static func cacheKey(_ s: String) -> String {
+        let base = normalized(s)
+        guard !base.isEmpty else { return "" }
+        return isAccompanimentTitle(s) ? base + "#acc" : base
+    }
+
     /// 读取上次落盘的索引（冷启动立即有数据，不依赖网络先返回）
     static func loadFromDisk() {
         guard let data = try? Data(contentsOf: cacheURL),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-        merge(arr, persist: false)
+        merge(arr, persist: false, normalizedKeys: true)
     }
 
-    /// 用 /api/acc/list 的 list 合并索引
-    static func merge(_ list: [[String: Any]], persist: Bool = true) {
+    /// 合并索引；normalizedKeys=true 时 song 字段本身就是已落盘的 key
+    static func merge(_ list: [[String: Any]], persist: Bool = true, normalizedKeys: Bool = false) {
         var changed = false
         lock.lock()
         for it in list {
             guard let song = it["song"] as? String,
                   let url = it["url"] as? String, !song.isEmpty, !url.isEmpty else { continue }
-            let key = normalized(song)
+            let key = normalizedKeys ? song : cacheKey(song)
+            guard !key.isEmpty else { continue }
             if byTitle[key] == nil {
                 byTitle[key] = url
                 meta[key] = (it["source"] as? String) ?? ""
@@ -128,19 +143,45 @@ enum AccIndex {
         if changed && persist { saveToDisk() }
     }
 
-    /// 单条命中（/api/acc 按歌查询返回）也并入索引并落盘
+    /// 服务端 /api/acc/list 是权威全量列表：整体替换本地旧映射，
+    /// 修复旧版「只增不更新」导致手机一直沿用过期伴奏 URL 的问题。
+    static func replace(_ list: [[String: Any]]) {
+        // 服务端异常返回空列表时不清空本地已有索引
+        guard list.count >= 10 else { return }
+        var newByTitle: [String: String] = [:]
+        var newMeta: [String: String] = [:]
+        var newArtist: [String: String] = [:]
+        for it in list {
+            guard let song = it["song"] as? String,
+                  let url = it["url"] as? String, !song.isEmpty, !url.isEmpty else { continue }
+            let key = cacheKey(song)
+            guard !key.isEmpty else { continue }
+            // 列表内同名条目保持服务端顺序（先到先得）
+            if newByTitle[key] == nil {
+                newByTitle[key] = url
+                newMeta[key] = (it["source"] as? String) ?? ""
+                newArtist[key] = (it["artist"] as? String) ?? ""
+            }
+        }
+        lock.lock()
+        byTitle = newByTitle
+        meta = newMeta
+        artistByTitle = newArtist
+        lock.unlock()
+        saveToDisk()
+    }
+
+    /// 单条命中（/api/acc 按歌查询返回）也并入索引并刷新旧 URL
     static func mergeOne(song: String, artist: String, url: String, source: String) {
-        let key = normalized(song)
+        let key = cacheKey(song)
         guard !key.isEmpty, !url.isEmpty else { return }
         lock.lock()
-        let existed = byTitle[key] != nil
-        if !existed {
-            byTitle[key] = url
-            meta[key] = source
-            artistByTitle[key] = artist
-        }
+        let changed = (byTitle[key] != url) || (meta[key] != source) || (artistByTitle[key] != artist)
+        byTitle[key] = url
+        meta[key] = source
+        artistByTitle[key] = artist
         lock.unlock()
-        if !existed { saveToDisk() }
+        if changed { saveToDisk() }
     }
 
     private static func saveToDisk() {
@@ -157,8 +198,8 @@ enum AccIndex {
         }
     }
 
-    static func url(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return byTitle[normalized(title)] }
-    static func source(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return meta[normalized(title)] }
+    static func url(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return byTitle[cacheKey(title)] }
+    static func source(for title: String) -> String? { lock.lock(); defer { lock.unlock() }; return meta[cacheKey(title)] }
     static var count: Int { lock.lock(); defer { lock.unlock() }; return byTitle.count }
 }
 
@@ -407,7 +448,7 @@ final class MusicAPI {
         getJSON(url) { result in
             if case .success(let dict) = result,
                let list = dict["list"] as? [[String: Any]] {
-                AccIndex.merge(list)
+                AccIndex.replace(list)
             }
             DispatchQueue.main.async { completion?() }
         }
