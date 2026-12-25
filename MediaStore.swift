@@ -126,10 +126,13 @@ final class MediaStore {
 
             // 命中本地缓存：首选曲目已在本地则直接返回，同时把缺的那份补下（不阻塞）
             if let cached = self.cachedResult(key: k, preferAcc: preferAcc) {
-                self.touch(key: k)
-                DispatchQueue.main.async { completion(.success(cached)) }
-                self.fillMissing(key: k)
-                return
+                let stale = self.readMeta(key: k).map { self.invalidateStaleAcc(key: k, meta: $0, song: song) } ?? false
+                if !stale {
+                    self.touch(key: k)
+                    DispatchQueue.main.async { completion(.success(cached)) }
+                    self.fillMissing(key: k)
+                    return
+                }
             }
 
             let job = Job(key: k)
@@ -153,9 +156,12 @@ final class MediaStore {
 
             // 已有整包（伴奏+原唱都在）→ 秒开、标记进本地音乐
             if let full = self.fullCachedResult(key: k) {
-                self.pin(key: k)
-                DispatchQueue.main.async { completion(.success(full)) }
-                return
+                let stale = self.readMeta(key: k).map { self.invalidateStaleAcc(key: k, meta: $0, song: song) } ?? false
+                if !stale {
+                    self.pin(key: k)
+                    DispatchQueue.main.async { completion(.success(full)) }
+                    return
+                }
             }
 
             if let job = self.jobs[k] {
@@ -220,6 +226,17 @@ final class MediaStore {
 
     // MARK: - 内部
 
+    /// 伴奏索引更新后，若本地缓存记录的伴奏 URL 与当前服务端映射不一致，
+    /// 只丢弃旧的 acc.mp3（原唱缓存保留），让下次点歌自动重新下载正确伴奏。
+    private func invalidateStaleAcc(key k: String, meta: StoredMeta, song: Song) -> Bool {
+        guard AccIndex.count > 0 else { return false }   // 索引还没加载时不做判定，避免误删
+        let expected = AccIndex.url(for: song.title).map { api.absoluteMediaURL($0) }
+        guard meta.sources.accURL != expected else { return false }
+        let p = dir(key: k).appendingPathComponent("acc.mp3")
+        if fm.fileExists(atPath: p.path) { try? fm.removeItem(at: p) }
+        return true
+    }
+
     private func cachedResult(key k: String, preferAcc: Bool) -> PreparedSong? {
         guard let m = readMeta(key: k) else { return nil }
         let accU = fileExists(key: k, name: "acc.mp3") ? dir(key: k).appendingPathComponent("acc.mp3") : nil
@@ -266,6 +283,9 @@ final class MediaStore {
                         ws.forEach { $0.done(.failure(err)) }
                     }
                 case .success(let src):
+                    if let m = self.readMeta(key: job.key) {
+                        _ = self.invalidateStaleAcc(key: job.key, meta: m, song: song)
+                    }
                     job.sources = src
                     self.writeMeta(key: job.key, meta: StoredMeta(sources: src, lastUsed: Date().timeIntervalSince1970))
                     let accThere = self.fileExists(key: job.key, name: "acc.mp3")
