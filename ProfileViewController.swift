@@ -60,7 +60,7 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
         case .earback: return 2
         case .recent: return 1
         case .server: return 1
-        case .cache: return 2
+        case .cache: return 3
         case .about: return 2
         }
     }
@@ -187,13 +187,19 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
                 content.text = "已缓存 \(st.count) 首"
                 content.secondaryText = String(format: "已用 %.1f MB / 上限 2048 MB", mb)
                 cell.selectionStyle = .none
-            } else {
+            } else if indexPath.row == 1 {
                 content.image = UIImage(systemName: "trash")
                 content.imageProperties.tintColor = .systemRed
                 content.text = "清除歌曲缓存"
                 content.secondaryText = st.count == 0 ? "暂无缓存" : "释放 \(String(format: "%.1f", mb)) MB（不影响已录歌曲）"
                 cell.selectionStyle = st.count == 0 ? .none : .default
                 content.textProperties.color = st.count == 0 ? Theme2.textSecondary : Theme2.Player.accentRed
+            } else {
+                content.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+                content.imageProperties.tintColor = Theme2.violetLt
+                content.text = "刷新伴奏索引"
+                content.secondaryText = "当前 \(AccIndex.count) 首映射 · 覆盖旧索引"
+                cell.selectionStyle = .default
             }
 
         case .about:
@@ -239,6 +245,27 @@ final class ProfileViewController: UIViewController, UITableViewDataSource, UITa
                 a.addAction(UIAlertAction(title: "清除", style: .destructive) { [weak self] _ in
                     MediaStore.shared.clearAll()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.table.reloadData() }
+                })
+                present(a, animated: true)
+            } else if indexPath.row == 2 {
+                let a = UIAlertController(title: "刷新伴奏索引？",
+                                          message: "从服务器重新拉取全量伴奏映射，覆盖手机里可能过期的旧索引。若某首歌已缓存过旧伴奏，再点一次「清除歌曲缓存」即可重新下载。",
+                                          preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "取消", style: .cancel))
+                a.addAction(UIAlertAction(title: "刷新", style: .default) { [weak self] _ in
+                    let hud = UIAlertController(title: "正在刷新伴奏索引…", message: nil, preferredStyle: .alert)
+                    self?.present(hud, animated: true)
+                    MusicAPI.shared.loadAccIndex {
+                        hud.dismiss(animated: true) {
+                            let done = UIAlertController(title: "伴奏索引已更新",
+                                                         message: "当前共 \(AccIndex.count) 首伴奏映射。",
+                                                         preferredStyle: .alert)
+                            done.addAction(UIAlertAction(title: "好", style: .default) { [weak self] _ in
+                                self?.table.reloadData()
+                            })
+                            self?.present(done, animated: true)
+                        }
+                    }
                 })
                 present(a, animated: true)
             }
