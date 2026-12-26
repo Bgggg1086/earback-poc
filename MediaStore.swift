@@ -31,7 +31,12 @@ final class MediaStore {
         var sources: SongSources
         var lastUsed: Double
         var pinned: Bool = false   // 用户主动下载到「本地音乐」：LRU 不淘汰
+        var cachedAt: Double?      // 元数据取链时间（可选，兼容旧缓存）
+        var schema: Int?           // 缓存结构版本（可选，旧版缓存后台强制重新取链）
     }
+
+    private let metaSchema = 2
+    private let metaMaxAge: Double = 7 * 86400
 
     private final class Job {
         let key: String
@@ -74,7 +79,9 @@ final class MediaStore {
     func dir(key: String) -> URL { root.appendingPathComponent(key, isDirectory: true) }
 
     private func fileExists(key: String, name: String) -> Bool {
-        fm.fileExists(atPath: dir(key: key).appendingPathComponent(name).path)
+        let u = dir(key: key).appendingPathComponent(name)
+        guard let sz = (try? fm.attributesOfItem(atPath: u.path)[.size] as? NSNumber)?.intValue else { return false }
+        return sz >= 4096   // 过滤下载中断的 0 字节 / 极小损坏文件
     }
 
     /// 已缓存的本地文件（没有返回 nil）
@@ -106,6 +113,30 @@ final class MediaStore {
         writeMeta(key: key, meta: m)
     }
 
+    /// 旧版缓存（http 明文直链 / 空歌词 / 超过 7 天）需后台静默重新取链，不影响本次秒开
+    private func metaNeedsRefresh(_ m: StoredMeta) -> Bool {
+        let now = Date().timeIntervalSince1970
+        if m.schema != metaSchema { return true }
+        if m.sources.origURL.hasPrefix("http://") { return true }
+        if let t = m.cachedAt, now - t > metaMaxAge { return true }
+        if m.sources.lyric.isEmpty, let t = m.cachedAt, now - t > 3600 { return true }
+        return false
+    }
+
+    private func refreshMeta(key k: String, song: Song) {
+        guard let m = readMeta(key: k), metaNeedsRefresh(m) else { return }
+        api.resolve(song: song) { [weak self] result in
+            guard let self = self, case .success(let src) = result else { return }
+            self.q.async {
+                guard var old = self.readMeta(key: k) else { return }
+                old.sources = src
+                old.cachedAt = Date().timeIntervalSince1970
+                old.schema = self.metaSchema
+                self.writeMeta(key: k, meta: old)
+            }
+        }
+    }
+
     // MARK: - 对外入口
 
     /// 准备一首歌：需要的那一份就绪即回调，另一份继续后台下载。
@@ -131,6 +162,7 @@ final class MediaStore {
                     self.touch(key: k)
                     DispatchQueue.main.async { completion(.success(cached)) }
                     self.fillMissing(key: k)
+                    self.refreshMeta(key: k, song: song)
                     return
                 }
             }
@@ -160,6 +192,7 @@ final class MediaStore {
                 if !stale {
                     self.pin(key: k)
                     DispatchQueue.main.async { completion(.success(full)) }
+                    self.refreshMeta(key: k, song: song)
                     return
                 }
             }
@@ -287,7 +320,8 @@ final class MediaStore {
                         _ = self.invalidateStaleAcc(key: job.key, meta: m, song: song)
                     }
                     job.sources = src
-                    self.writeMeta(key: job.key, meta: StoredMeta(sources: src, lastUsed: Date().timeIntervalSince1970))
+                    let now = Date().timeIntervalSince1970
+                    self.writeMeta(key: job.key, meta: StoredMeta(sources: src, lastUsed: now, cachedAt: now, schema: self.metaSchema))
                     let accThere = self.fileExists(key: job.key, name: "acc.mp3")
                     let origThere = self.fileExists(key: job.key, name: "orig.mp3")
                     job.accDone = (src.accURL == nil) || accThere
@@ -537,6 +571,13 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             finish(false)
             return
         }
+        // 校验真实 MP3 头（ID3 / 帧同步），防止 CDN 风控返回 HTML 验证页被当作音频缓存
+        guard let fh = try? FileHandle(forReadingFrom: location),
+              let head = try? fh.read(upToCount: 3) else { finish(false); return }
+        try? fh.close()
+        let isMP3 = (head.count >= 3 && head.prefix(3) == Data([0x49, 0x44, 0x33]))
+            || (head.count >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0)
+        guard isMP3 else { finish(false); return }
         do {
             let fm = FileManager.default
             try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
