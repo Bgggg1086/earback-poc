@@ -1,4 +1,5 @@
 import UIKit
+import QuartzCore
 
 // MARK: - 品牌主题色（跟随当前皮肤；默认暖黄红=图标配色）
 
@@ -63,6 +64,7 @@ final class ViewController: UITabBarController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             if AudioSessionManager.shared.isCarRoute() { self?.carConnected() }
         }
+        setupNowPlayingDisk()
     }
 
     @objc private func carConnected() {
@@ -84,6 +86,107 @@ final class ViewController: UITabBarController {
             guard let nav = nav, nav.view.window != nil,
                   let search = nav.viewControllers.first as? SearchViewController else { return }
             search.activateSearch()
+        }
+    }
+
+    // MARK: - 播放中返回上层页：右上角旋转小光碟（点击回到播放页，暂停/停止自动隐藏）
+    private let nowPlayingDisk = NowPlayingDiskButton()
+
+    private func setupNowPlayingDisk() {
+        nowPlayingDisk.isHidden = true
+        nowPlayingDisk.addTarget(self, action: #selector(openNowPlayingPage), for: .touchUpInside)
+        view.addSubview(nowPlayingDisk)
+        view.bringSubviewToFront(nowPlayingDisk)
+        NotificationCenter.default.addObserver(self, selector: #selector(syncNowPlayingDisk),
+                                               name: .audioPlaybackStateChanged, object: nil)
+        syncNowPlayingDisk()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let s: CGFloat = 34
+        // 右上角、导航栏下方，避免遮挡各页面右上角原有按钮
+        nowPlayingDisk.frame = CGRect(x: view.bounds.width - s - 12,
+                                      y: view.safeAreaInsets.top + 52,
+                                      width: s, height: s)
+    }
+
+    @objc private func syncNowPlayingDisk() {
+        let playing = AudioPlaybackStore.shared.isPlaying
+        nowPlayingDisk.isHidden = !playing
+        if playing { nowPlayingDisk.startSpin() } else { nowPlayingDisk.stopSpin() }
+    }
+
+    @objc private func openNowPlayingPage() {
+        let store = AudioPlaybackStore.shared
+        guard let song = store.song,
+              let nav = viewControllers?[selectedIndex] as? UINavigationController,
+              !(nav.topViewController is ListeningViewController) else { return }
+        nav.pushViewController(ListeningViewController(song: song, queue: store.queue), animated: true)
+    }
+}
+
+/// 旋转黑胶小光碟：播放中返回上层页时显示，点击回到播放页
+private final class NowPlayingDiskButton: UIButton {
+    private let disc = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.25
+        layer.shadowRadius = 4
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        disc.image = Self.makeDiskImage()
+        disc.contentMode = .scaleAspectFill
+        disc.layer.cornerRadius = 17
+        disc.clipsToBounds = true
+        disc.layer.borderWidth = 1.5
+        disc.layer.borderColor = Theme.accent.cgColor
+        addSubview(disc)
+        accessibilityLabel = "正在播放，点击回到播放页"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        disc.frame = bounds
+    }
+
+    func startSpin() {
+        guard disc.layer.animation(forKey: "npDiskSpin") == nil else { return }
+        let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+        anim.toValue = NSNumber(value: Double.pi * 2)
+        anim.duration = 3.0
+        anim.repeatCount = .infinity
+        anim.isRemovedOnCompletion = false
+        disc.layer.add(anim, forKey: "npDiskSpin")
+    }
+
+    func stopSpin() {
+        disc.layer.removeAnimation(forKey: "npDiskSpin")
+    }
+
+    private static func makeDiskImage() -> UIImage {
+        let s: CGFloat = 68
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s)).image { _ in
+            UIColor(white: 0.09, alpha: 1).setFill()
+            UIBezierPath(arcCenter: CGPoint(x: s / 2, y: s / 2), radius: s / 2,
+                         startAngle: 0, endAngle: .pi * 2, clockwise: true).fill()
+            for r in stride(from: s / 2 - 4, through: s / 2 - 14, by: 4) {
+                UIColor(white: 0.24, alpha: 0.7).setStroke()
+                let p = UIBezierPath(arcCenter: CGPoint(x: s / 2, y: s / 2), radius: r,
+                                     startAngle: 0, endAngle: .pi * 2, clockwise: true)
+                p.lineWidth = 1
+                p.stroke()
+            }
+            Theme.accent.setFill()
+            UIBezierPath(arcCenter: CGPoint(x: s / 2, y: s / 2), radius: 11,
+                         startAngle: 0, endAngle: .pi * 2, clockwise: true).fill()
+            UIColor.white.setFill()
+            UIBezierPath(arcCenter: CGPoint(x: s / 2, y: s / 2), radius: 2.5,
+                         startAngle: 0, endAngle: .pi * 2, clockwise: true).fill()
         }
     }
 }
