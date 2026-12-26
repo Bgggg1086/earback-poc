@@ -115,6 +115,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         navigationController?.setNavigationBarHidden(false, animated: animated)
         // 只停本页 UI 定时器；播放器由 AudioPlaybackStore 单例托管，退页后继续后台播放
         timer?.invalidate(); timer = nil
+        // 退页后同步根控制器右上角的小光碟指示
+        NotificationCenter.default.post(name: .audioPlaybackStateChanged, object: nil)
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -155,7 +157,7 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         bc.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         backBtn.configuration = bc
         backBtn.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
-        topTitle.text = "私人推荐"
+        topTitle.text = "正在播放"
         topTitle.font = .systemFont(ofSize: 14, weight: .medium)
         topTitle.textColor = Theme2.Player.text
         var rc = UIButton.Configuration.plain()
@@ -163,6 +165,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         rc.baseForegroundColor = Theme2.Player.text
         refreshBtn.configuration = rc
         refreshBtn.addTarget(self, action: #selector(pullToRefresh), for: .touchUpInside)
+        // 纯净播放页：去掉「私人推荐」刷新/推荐入口
+        refreshBtn.isHidden = true
         for v in [backBtn, topTitle, refreshBtn] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
 
         loadingLabel.text = "正在准备音频…"
@@ -219,6 +223,8 @@ final class ListeningViewController: UIViewController, AVAudioPlayerDelegate {
         ])
 
         // 歌曲信息
+        // 纯净播放页：不显示「Melody · 推荐」标签
+        tagLabel.isHidden = true
         tagLabel.text = "  Melody  ·  推荐  "
         tagLabel.font = .systemFont(ofSize: 11, weight: .medium)
         tagLabel.textColor = Theme2.Player.sub
