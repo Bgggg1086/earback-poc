@@ -46,6 +46,7 @@ final class AudioPlaybackStore: NSObject, AVAudioPlayerDelegate {
         acc?.delegate = self
         startProgressTimer()
         registerRemoteIfNeeded()
+        postState()
     }
 
     /// 退出登录/切换演唱等场景彻底停止托管播放器
