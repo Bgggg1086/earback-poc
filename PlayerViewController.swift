@@ -90,6 +90,7 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
     private var guidePlayer: AVAudioPlayer?
     private var guideOn = false
     private var guideAvailable = false
+    private var guideBlockReason = ""
     private var guideRealignTimer: Timer?
     private var npcTick = 0
 
@@ -560,14 +561,24 @@ final class PlayerViewController: UIViewController, AVAudioPlayerDelegate {
         }
         // T1-3 导唱准备：伴奏 + 原唱都在本地，且该曲目通过对齐校验，才允许导唱
         guideAvailable = false
-        if let orig = ps.origLocal, currentPlayedAcc, GuideAlignment.isVerified(song) {
+        guideBlockReason = ""
+        if !currentPlayedAcc {
+            guideBlockReason = "当前在播原唱，切到伴奏后才能开导唱"
+        } else if ps.origLocal == nil {
+            guideBlockReason = "原唱还没下载好，稍等一下再开导唱"
+        } else if !GuideAlignment.isVerified(song) {
+            guideBlockReason = "这首歌暂无校验通过的导唱，暂不能用"
+        } else if let orig = ps.origLocal {
             do {
                 let g = try AVAudioPlayer(contentsOf: orig)
                 g.prepareToPlay()
                 g.volume = 0
                 guidePlayer = g
                 guideAvailable = true
-            } catch { guidePlayer = nil }
+            } catch {
+                guidePlayer = nil
+                guideBlockReason = "导唱音频加载失败，请重试"
+            }
         }
         playLocal(url)
     }
@@ -1686,7 +1697,7 @@ extension PlayerViewController {
 extension PlayerViewController {
     @objc private func toggleGuide() {
         guard guideAvailable, guidePlayer != nil else {
-            showShortToast("这首歌暂无校验通过的导唱，暂不能用")
+            showShortToast(guideBlockReason.isEmpty ? "这首歌暂无校验通过的导唱，暂不能用" : guideBlockReason)
             return
         }
         guideOn.toggle()
@@ -1711,7 +1722,8 @@ extension PlayerViewController {
     func syncGuideVocal(to t: TimeInterval) {
         guard guideOn, let g = guidePlayer else { return }
         let dur = g.duration
-        g.currentTime = max(0, min(t, dur > 0 ? dur - 0.05 : t))
+        let target = max(0, t + GuideAlignment.offset(for: song))
+        g.currentTime = max(0, min(target, dur > 0 ? dur - 0.05 : target))
         if player?.isPlaying == true && !g.isPlaying { g.play() }
     }
 
@@ -1720,8 +1732,9 @@ extension PlayerViewController {
         stopGuideRealign()
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self = self, self.guideOn, let p = self.player, let g = self.guidePlayer else { return }
-            if abs(g.currentTime - p.currentTime) > 0.08 {
-                g.currentTime = max(0, min(p.currentTime, g.duration > 0 ? g.duration - 0.05 : p.currentTime))
+            let target = max(0, p.currentTime + GuideAlignment.offset(for: self.song))
+            if abs(g.currentTime - target) > 0.08 {
+                g.currentTime = max(0, min(target, g.duration > 0 ? g.duration - 0.05 : target))
             }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -1733,19 +1746,34 @@ extension PlayerViewController {
 }
 
 /// 导唱对齐校验表：只放行"伴奏与原唱同源、对得上"的曲目。
-/// 表文件 acc_alignment.json 由服务端/脚本生成；不存在时默认全部禁用（不硬凑偏移）。
+/// 表文件 acc_alignment.json 可选（由离线互相关校验生成）；表内按记录判定，
+/// 表外按伴奏来源做同源兜底，避免把 QQ 官方伴奏 / 原曲分离伴奏误杀。
 enum GuideAlignment {
-    private static var verified: Set<String> = {
+    private static let records: [String: [String: Any]] = {
         guard let url = Bundle.main.url(forResource: "acc_alignment", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-        return Set(arr.compactMap { $0["id"] as? String })
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [:] }
+        var out: [String: [String: Any]] = [:]
+        for it in arr { if let id = it["id"] as? String { out[id] = it } }
+        return out
     }()
+    // 兜底词表（表外曲目才用）：第三方翻奏/铃声/儿歌伴奏等明显非原版来源
+    private static let disallowedSources = ["铃声", "翻唱", "纯音乐", "钢琴曲", "钢琴", "儿童",
+                                            "宝宝巴士", "八音盒", "DJ彼岸", "星辞99", "厚土小姐", "李添兵", "张笑添"]
+    /// 查记录：优先按归一化歌名（与 AccIndex.normalized 一致），再兼容 song.id
+    private static func record(_ song: Song) -> [String: Any]? {
+        let key = AccIndex.normalized(song.title)
+        if !key.isEmpty, let r = records[key] { return r }
+        return records[song.id]
+    }
     static func isVerified(_ song: Song) -> Bool {
-        if !verified.isEmpty { return verified.contains(song.id) }
-        // 没有校验表时：同源伴奏（source 标注为咪咕/AI分离）默认可用，官方KTV伴奏（可能偏移）禁用
+        if let rec = record(song) { return (rec["verified"] as? Bool) ?? true }
         let src = AccIndex.source(for: song.title) ?? ""
-        return !src.contains("KTV") && !src.contains("官方")
+        return !disallowedSources.contains { src.contains($0) }
+    }
+    static func offset(for song: Song) -> TimeInterval {
+        if let rec = record(song), let v = rec["offset"] as? NSNumber { return v.doubleValue }
+        return 0
     }
 }
 
