@@ -51,6 +51,7 @@
 		B01000000000000000000018 /* vbrquantize.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000018 /* vbrquantize.c */; };
 		B01000000000000000000019 /* version.c in Sources */ = {isa = PBXBuildFile; fileRef = B02000000000000000000019 /* version.c */; };
 		A01000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A02000000000000000000007 /* Assets.xcassets */; };
+		E01000000000000000000001 /* acc_alignment.json in Resources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000001 /* acc_alignment.json */; };
 		D01000000000000000000001 /* PlaybackQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000001 /* PlaybackQueue.swift */; };
 		D01000000000000000000002 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000002 /* AudioSessionManager.swift */; };
 		D01000000000000000000003 /* NowPlayingCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02000000000000000000003 /* NowPlayingCenter.swift */; };
@@ -118,6 +119,7 @@
 		B02000000000000000000018 /* vbrquantize.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/vbrquantize.c"; sourceTree = "<group>"; };
 		B02000000000000000000019 /* version.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "lame/libmp3lame/version.c"; sourceTree = "<group>"; };
 		A02000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E02000000000000000000001 /* acc_alignment.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = acc_alignment.json; sourceTree = "<group>"; };
 		D02000000000000000000001 /* PlaybackQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueue.swift; sourceTree = "<group>"; };
 		D02000000000000000000002 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		D02000000000000000000003 /* NowPlayingCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingCenter.swift; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 				D020000000000000000000010 /* MixingEditorViewController.swift */,
 				D020000000000000000000011 /* VideoRecordingKit.swift */,
 				A02000000000000000000007 /* Assets.xcassets */,
+				E02000000000000000000001 /* acc_alignment.json */,
 			);
 			sourceTree = "<group>";
 		};
@@ -292,6 +295,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A01000000000000000000006 /* Assets.xcassets in Resources */,
+				E01000000000000000000001 /* acc_alignment.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
