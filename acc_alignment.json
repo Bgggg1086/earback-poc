@@ -3253,19 +3253,19 @@
   "artist": "弹壳Danko",
   "file": "怀抱-伴奏.mp3",
   "source": "Demucs原唱分离",
-  "verified": false,
+  "verified": true,
   "offset": 0.0,
-  "evidence": "fixed:Demucs原唱分离;group_conflict"
+  "evidence": "fixed:Demucs原唱分离"
  },
  {
   "id": "怀抱",
   "title": "怀抱（Cover 弹壳）",
   "artist": "GuiltLy",
   "file": "怀抱（Cover 弹壳）-伴奏.mp3",
-  "source": "官方KTV伴奏",
-  "verified": false,
+  "source": "AI分离原唱版(Demucs)",
+  "verified": true,
   "offset": 0.0,
-  "evidence": "rejected:pending_replace;group_conflict",
+  "evidence": "fixed:AI分离原唱版(Demucs)",
   "dup_of": "怀抱-伴奏.mp3"
  },
  {
@@ -3794,10 +3794,10 @@
   "title": "刻在我心底的名字 (Cover)",
   "artist": "魏如萱",
   "file": "刻在我心底的名字 (Cover)-伴奏.mp3",
-  "source": "官方KTV伴奏",
-  "verified": false,
+  "source": "AI分离原唱版(Demucs)",
+  "verified": true,
   "offset": 0.0,
-  "evidence": "rejected:pending_replace;group_conflict"
+  "evidence": "fixed:AI分离原唱版(Demucs)"
  },
  {
   "id": "刻在我心底的名字",
@@ -3805,9 +3805,9 @@
   "artist": "五月天",
   "file": "刻在我心底的名字-伴奏.mp3",
   "source": "Demucs原唱分离",
-  "verified": false,
+  "verified": true,
   "offset": 0.0,
-  "evidence": "fixed:Demucs原唱分离;group_conflict",
+  "evidence": "fixed:Demucs原唱分离",
   "dup_of": "刻在我心底的名字 (Cover)-伴奏.mp3"
  },
  {
@@ -4005,10 +4005,10 @@
   "title": "理想",
   "artist": "赵雷",
   "file": "理想-伴奏.mp3",
-  "source": "QQ音乐官方伴奏",
+  "source": "AI分离原唱版(Demucs)",
   "verified": true,
   "offset": 0.0,
-  "evidence": "fixed:QQ音乐官方伴奏"
+  "evidence": "fixed:AI分离原唱版(Demucs)"
  },
  {
   "id": "涟漪",
@@ -4497,9 +4497,9 @@
   "artist": "卢广仲",
   "file": "卢广仲 - 刻在我心底的名字-伴奏.mp3",
   "source": "123同步20261224",
-  "verified": false,
+  "verified": true,
   "offset": 0.0,
-  "evidence": "source:123同步20261224;group_conflict",
+  "evidence": "source:123同步20261224",
   "dup_of": "刻在我心底的名字 (Cover)-伴奏.mp3"
  },
  {
